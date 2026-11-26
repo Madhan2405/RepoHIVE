@@ -104,7 +104,13 @@ print to stdout and exit without starting the server. An unknown flag exits with
 Six tools, each annotated read-only, non-destructive, idempotent and closed-world. At initialisation the
 server also sends short `instructions` that tell the agent which tool to use when. Every output is JSON in the result's text content. All id lists are canonically ordered
 (ascending id), page/truncation cuts happen on that canonical order with explicit `truncated` flags and
-totals, and identical index input yields byte-identical output. On failure a tool returns `isError: true`
+totals, and identical index input yields byte-identical output.
+
+**Result size.** The defaults are chosen so that one result stays near 40,000 characters (roughly 10,000
+tokens) on a repository of about 30,000 nodes. At larger limits, a page of `hierarchy_at_level` or
+`region_decisions` also ends at 90,000 characters, so `returned` can be less than `limit`: while
+`truncated` is true, call again with `offset + returned`. The other tools are bounded by their limits
+only; `find_node`, `node_details` and `blast_radius` have no offset. On failure a tool returns `isError: true`
 with a message that names the problem and the tool to try instead (unknown ids point at `find_node`,
 missing indexes at the pipeline commands).
 

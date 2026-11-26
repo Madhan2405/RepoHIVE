@@ -15,7 +15,8 @@
  *   (see `isAssessed` in view.ts for the recorded unassessed-region rule).
  * - Every list is canonically ordered, and truncation is by an explicit
  *   `limit` over that canonical order with a `truncated` flag - so identical
- *   input yields identical output.
+ *   input yields identical output. The two offset-paged tools also end a page
+ *   early at {@link MAX_PAGE_CHARS}; `returned` says where to continue.
  */
 
 import type { NodeKind } from "@repohive/shared";
@@ -42,6 +43,37 @@ export const LIMITS = {
   blastNodes: { default: 100, max: 2000 },
   regionDecisions: { default: 40, max: 500 },
 } as const;
+
+/**
+ * The most text one page of hierarchy_at_level or region_decisions carries.
+ * Their maximum `limit` of large records would otherwise run to hundreds of
+ * thousands of characters, more than an agent host accepts from one call.
+ */
+export const MAX_PAGE_CHARS = 90_000;
+
+/** The text of a successful result; page sizes are measured on exactly this. */
+export function serializeResult(value: unknown): string {
+  return JSON.stringify(value, null, 2);
+}
+
+/**
+ * The result holding the longest leading run of `items` that fits
+ * {@link MAX_PAGE_CHARS}. At least one item is kept, however large, so that
+ * paging by offset always advances.
+ */
+function fitPage<I, R>(items: readonly I[], resultOf: (page: I[]) => R): R {
+  const fits = (count: number): boolean =>
+    serializeResult(resultOf(items.slice(0, count))).length <= MAX_PAGE_CHARS;
+  if (fits(items.length)) return resultOf([...items]);
+  let low = 1;
+  let high = items.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(middle)) low = middle;
+    else high = middle - 1;
+  }
+  return resultOf(items.slice(0, low));
+}
 
 const ID_SHAPE_HINT =
   'Node ids look like "file:src/main/java/com/example/UserService.java", ' +
@@ -280,15 +312,19 @@ export function hierarchyAtLevel(
   const limit = input.limit ?? LIMITS.hierarchyNodes.default;
   const offset = input.offset ?? 0;
   const ids = view.idsByLevel[input.level] ?? [];
-  const page = ids.slice(offset, offset + limit);
-  return ok({
-    level: input.level,
-    totalAtLevel: ids.length,
-    offset,
-    returned: page.length,
-    truncated: offset + page.length < ids.length,
-    nodes: page.map((id) => levelNodeOf(view, view.hierarchy.nodes.get(id)!)),
-  });
+  const nodes = ids
+    .slice(offset, offset + limit)
+    .map((id) => levelNodeOf(view, view.hierarchy.nodes.get(id)!));
+  return ok(
+    fitPage(nodes, (page) => ({
+      level: input.level,
+      totalAtLevel: ids.length,
+      offset,
+      returned: page.length,
+      truncated: offset + page.length < ids.length,
+      nodes: page,
+    })),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -733,8 +769,10 @@ export function regionDecisions(
     candidates = candidates.filter((decision) => isAssessed(decision) === input.assessed);
   }
 
-  const page = candidates.slice(offset, offset + limit);
-  return ok({
+  const records = candidates
+    .slice(offset, offset + limit)
+    .map((decision) => decisionRecordOf(view, decision));
+  const resultOf = (page: DecisionRecord[]): RegionDecisionsResult => ({
     structuralQualityBoundary: view.metadata.structuralQualityBoundary,
     metricWeights: {
       cohesion: view.metadata.metricWeights.cohesion,
@@ -748,6 +786,7 @@ export function regionDecisions(
     offset,
     returned: page.length,
     truncated: offset + page.length < candidates.length,
-    regions: page.map((decision) => decisionRecordOf(view, decision)),
+    regions: page,
   });
+  return ok(fitPage(records, resultOf));
 }

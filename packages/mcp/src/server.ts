@@ -30,9 +30,11 @@ import {
   findNode,
   hierarchyAtLevel,
   LIMITS,
+  MAX_PAGE_CHARS,
   nodeDetails,
   regionDecisions,
   repositoryOverview,
+  serializeResult,
   type ToolResult,
 } from "./tools.js";
 import type { IndexView } from "./view.js";
@@ -159,7 +161,7 @@ function toCallResult<T>(outcome: ToolResult<T>): CallToolResult {
   if (!outcome.ok) {
     return { isError: true, content: [{ type: "text", text: outcome.message }] };
   }
-  return { content: [{ type: "text", text: JSON.stringify(outcome.value, null, 2) }] };
+  return { content: [{ type: "text", text: serializeResult(outcome.value) }] };
 }
 
 /** Load the index, then run the handler over the loaded view. */
@@ -175,6 +177,8 @@ function withView<A, T>(
     return toCallResult(handler(loaded.view, args));
   };
 }
+
+const PAGE_CUT = `a page also ends at ${MAX_PAGE_CHARS.toLocaleString("en-US")} characters`;
 
 const NODE_KIND = z.enum(["file", "class", "function", "group", "repository"]);
 
@@ -208,8 +212,8 @@ export function buildServer(store: IndexStore): McpServer {
         "Returns the nodes at one hierarchy level in canonical order (0 = repository, 1 = top-level " +
         "architecture, deeper levels hold groups, files, classes and functions), each with its parent, " +
         "child and file counts, region provenance and, for groups, the recorded decision. Pages with " +
-        "offset and limit: while truncated is true, call again with offset + returned. Then call " +
-        "node_details on a node, or read the next level.",
+        `offset and limit (${PAGE_CUT}): while truncated is true, call again with ` +
+        "offset + returned. Then call node_details on a node, or read the next level.",
       annotations: READ_ONLY,
       inputSchema: {
         level: z.number().int().min(0).describe("Hierarchy level to list (0 = repository node)"),
@@ -310,8 +314,8 @@ export function buildServer(store: IndexStore): McpServer {
         "score, cohesion, coupling, confidence, override status and the groups it produced, plus a " +
         "summary over assessed regions only. Read assessed first: false means the region was never " +
         "measured, so its decisionConfidence is not evidence. Filters: action, assessed, regionId, " +
-        "groupId. Pages with offset and limit: while truncated is true, call again with offset + " +
-        "returned. Then call node_details on one of its groupIds.",
+        `groupId. Pages with offset and limit (${PAGE_CUT}): while truncated is true, call ` +
+        "again with offset + returned. Then call node_details on one of its groupIds.",
       annotations: READ_ONLY,
       inputSchema: {
         action: z.enum(["preserve", "reconstruct"]).optional().describe("Filter by recorded action"),

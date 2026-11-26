@@ -1,7 +1,8 @@
 /**
  * Output budgets: a result that was cut says so, and says what there was, so an
- * agent can get the rest. Run over the sample fixture index, and over an
- * enlarged copy of it where the fixture is too small to be cut.
+ * agent can get the rest; an offset-paged result never exceeds the page budget.
+ * Run over the sample fixture index, and over an enlarged copy of it where the
+ * fixture is too small to be cut.
  */
 
 import assert from "node:assert/strict";
@@ -13,8 +14,10 @@ import {
   findNode,
   hierarchyAtLevel,
   LIMITS,
+  MAX_PAGE_CHARS,
   nodeDetails,
   regionDecisions,
+  serializeResult,
   type ToolResult,
 } from "./tools.js";
 import { buildIndexView, type IndexView } from "./view.js";
@@ -144,6 +147,71 @@ test("with default parameters a long list is cut at the default and flagged", ()
   const regions = expectOk(regionDecisions(large.view, {}));
   assert.equal(regions.returned, LIMITS.regionDecisions.default);
   assert.equal(regions.truncated, true);
+});
+
+/**
+ * Read a whole list in pages of the largest size, checking each page against the
+ * budget, and return the ids in the order they came.
+ */
+function readAll<R extends { offset: number; returned: number; truncated: boolean }>(
+  call: (offset: number, limit: number) => ToolResult<R>,
+  idsOf: (page: R) => string[],
+  limit: number,
+): string[] {
+  const ids: string[] = [];
+  let cutShort = 0;
+  let truncated = true;
+  while (truncated) {
+    const page = expectOk(call(ids.length, limit));
+    assert.equal(page.offset, ids.length);
+    assert.equal(page.returned, idsOf(page).length);
+    assert.ok(page.returned > 0, "a page always advances");
+    assert.ok(serializeResult(page).length <= MAX_PAGE_CHARS, `${serializeResult(page).length} characters`);
+    if (page.truncated && page.returned < limit) {
+      cutShort++;
+      // The cut is no earlier than it has to be: asking for one more changes nothing.
+      assert.equal(expectOk(call(ids.length, page.returned + 1)).returned, page.returned);
+    }
+    ids.push(...idsOf(page));
+    truncated = page.truncated;
+  }
+  assert.ok(cutShort > 0, "the budget cut at least one page");
+  return ids;
+}
+
+test("a page too large for the budget ends early and offset + returned reads the rest", () => {
+  const large = enlargedView(LIMITS.hierarchyNodes.max + 100);
+
+  const nodeIds = readAll(
+    (offset, limit) => hierarchyAtLevel(large.view, { level: 1, offset, limit }),
+    (page) => page.nodes.map((node) => node.id),
+    LIMITS.hierarchyNodes.max,
+  );
+  assert.deepEqual(nodeIds, large.view.idsByLevel[1]);
+
+  const regionIds = readAll(
+    (offset, limit) => regionDecisions(large.view, { offset, limit }),
+    (page) => page.regions.map((region) => region.regionId),
+    LIMITS.regionDecisions.max,
+  );
+  assert.deepEqual(
+    regionIds,
+    large.view.decisionsSorted.map((decision) => decision.regionId),
+  );
+});
+
+test("one record larger than the budget is still returned, so paging advances", () => {
+  const { hierarchy, metadata } = loadView();
+  const regionId = `pkg:${"a".repeat(MAX_PAGE_CHARS)}`;
+  const huge = buildIndexView(FIXTURE_INDEX_DIR, {
+    hierarchy,
+    metadata: {
+      ...metadata,
+      regionDecisions: [{ ...metadata.regionDecisions[0]!, regionId }, ...metadata.regionDecisions],
+    },
+  });
+  const page = expectOk(regionDecisions(huge, {}));
+  assert.deepEqual([page.returned, page.regions[0]!.regionId, page.truncated], [1, regionId, true]);
 });
 
 test("the maximum page sizes are unchanged", () => {

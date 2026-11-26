@@ -19,6 +19,7 @@ export {
   findNode,
   hierarchyAtLevel,
   LIMITS,
+  MAX_PAGE_CHARS,
   nodeDetails,
   regionDecisions,
   repositoryOverview,
