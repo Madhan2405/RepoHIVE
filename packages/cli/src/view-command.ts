@@ -8,7 +8,7 @@
  */
 
 import { existsSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describeError, parseIndex } from "@repohive/core";
 import { EXIT_FAILURE, EXIT_OK, EXIT_USAGE } from "./exit-codes.js";
 import { consoleIo, type CliIo } from "./io.js";
@@ -124,8 +124,11 @@ export function parseViewArgs(argv: readonly string[]): ViewArgsResult {
  * `<dir>/index` and `<dir>` that holds `hierarchy.json`.
  */
 export function findIndexDirectory(directory: string): string | undefined {
-  return [join(directory, ".repohive", "index"), join(directory, "index"), directory].find(
-    (candidate) => existsSync(join(candidate, "hierarchy.json")),
+  // Normalized: the page goes beside this directory, and the parent of
+  // `x/index/.` read as text is `x/index`.
+  const base = resolve(directory);
+  return [join(base, ".repohive", "index"), join(base, "index"), base].find((candidate) =>
+    existsSync(join(candidate, "hierarchy.json")),
   );
 }
 

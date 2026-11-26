@@ -139,8 +139,9 @@ test("the index is found under .repohive, under index/, or in the directory itse
   assert.equal(findIndexDirectory(outputRoot), indexDirectory);
   assert.equal(findIndexDirectory(indexDirectory), indexDirectory);
 
-  // All three name the same page, with the same bytes.
-  for (const argument of [project, outputRoot, indexDirectory]) {
+  // All three name the same page, with the same bytes, however they are spelled.
+  assert.equal(findIndexDirectory(`${indexDirectory}/.`), indexDirectory);
+  for (const argument of [project, outputRoot, indexDirectory, `${indexDirectory}/.`, `${indexDirectory}/`]) {
     const { io, out } = captureIo();
     assert.equal(await main([argument, "--no-open", "--json"], io, recordingOpener().deps), 0, argument);
     const result = soleJsonDocument(out)["result"] as Record<string, unknown>;
