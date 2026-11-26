@@ -27,6 +27,7 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",
+    "test": "tsc -b && node ./dist/make-fixture.js && node ../../scripts/run-node-tests.mjs",
     "start": "node ./dist/server.js"
   },
   "dependencies": {
