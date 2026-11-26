@@ -55,10 +55,15 @@ path, from any of the three, may be:
 2. a **project directory** (it holds `.repohive/index/hierarchy.json`).
 
 The index directory wins when both match. The choice is made once, at startup, and one line on stderr
-says which directory was chosen and where the path came from. When neither matches, a path you gave is
-kept as given, and the working directory is read as a project, so `<cwd>/.repohive/index` is served as
-soon as it is written. Hosts that start stdio servers in the project directory therefore need no
-arguments once the project has a `.repohive/index/`.
+says which directory was chosen and where the path came from. Hosts that start stdio servers in the
+project directory therefore need no arguments.
+
+When neither matches at startup:
+
+- the working directory is read as a project, so `<cwd>/.repohive/index` is served as soon as it is
+  written;
+- a path you gave is kept as given and read as an index directory. If it was a project that had never been
+  indexed, restart the server after indexing it.
 
 Example MCP client configuration (Claude Code `.mcp.json`, same shape for other hosts):
 
