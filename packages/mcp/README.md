@@ -455,6 +455,13 @@ that stdout carried protocol messages only), and by command line for `--help`, `
 npm test --workspace @repohive/mcp        # builds, rebuilds the fixture, runs every test file
 ```
 
+To exercise a server against an index of your own, `scripts/smoke.mjs` starts it, calls all six tools over
+stdio and prints each call's latency, result size and error flag. It exits non-zero if anything fails:
+
+```
+node packages/mcp/scripts/smoke.mjs <index-dir> node packages/mcp/dist/server.js
+```
+
 ## Licence
 
 AGPL-3.0-or-later, like the rest of RepoHIVE. Direct dependencies: `@modelcontextprotocol/sdk` (MIT),
