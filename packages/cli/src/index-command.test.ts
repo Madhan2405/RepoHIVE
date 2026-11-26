@@ -10,9 +10,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { EngineOptions, EngineResult, EngineSuccess } from "@repohive/engine";
-import { main, type IndexRunner } from "./index-command.js";
+import { main, type IndexRunner, type ViewWriter } from "./index-command.js";
+import type { ViewTarget } from "./view-page.js";
 
 function captureIo(): { io: { log(m: string): void; error(m: string): void }; out: string[]; errs: string[] } {
   const out: string[] = [];
@@ -53,6 +54,16 @@ function recordingRunner(result: EngineResult = { ok: true, value: success }): {
     return result;
   };
   return { run, seen };
+}
+
+/** A page write that records where it was asked to write, and writes nothing. */
+function recordingWriter(): { write: ViewWriter; seen: ViewTarget[] } {
+  const seen: ViewTarget[] = [];
+  const write: ViewWriter = (_output, target) => {
+    seen.push(target);
+    return { ok: true, viewPath: join(target.viewDirectory, "index.html") };
+  };
+  return { write, seen };
 }
 
 function tempDirectory(): { dir: string; cleanup(): void } {
@@ -99,7 +110,7 @@ test("the engine is asked for graph.json and left its own defaults otherwise", a
   try {
     const { run, seen } = recordingRunner();
     const { io } = captureIo();
-    assert.equal(await main([project.dir], io, run), 0);
+    assert.equal(await main([project.dir], io, run, recordingWriter().write), 0);
     assert.equal(seen[0]?.writeGraph, true);
     assert.deepEqual(Object.keys(seen[0]!).sort(), ["projectDirectory", "writeGraph"]);
   } finally {
@@ -113,13 +124,18 @@ test("--out maps to outputDirectory and the tuning flags to grouping", async () 
     const { run, seen } = recordingRunner();
     const { io } = captureIo();
 
-    assert.equal(await main([project.dir], io, run), 0);
+    assert.equal(await main([project.dir], io, run, recordingWriter().write), 0);
     assert.equal(seen[0]?.projectDirectory, project.dir);
     assert.equal(seen[0]?.outputDirectory, undefined, "the engine supplies the default root");
     assert.equal(seen[0]?.grouping, undefined, "an untuned run passes no config at all");
 
     assert.equal(
-      await main([project.dir, "--out", "elsewhere", "--boundary", "0.25", "--seed", "7"], io, run),
+      await main(
+        [project.dir, "--out", "elsewhere", "--boundary", "0.25", "--seed", "7"],
+        io,
+        run,
+        recordingWriter().write,
+      ),
       0,
     );
     assert.equal(seen[1]?.outputDirectory, join(process.cwd(), "elsewhere"));
@@ -134,7 +150,7 @@ test("--json carries every engine result field, including parseSkipped", async (
   const project = tempDirectory();
   try {
     const { io, out, errs } = captureIo();
-    assert.equal(await main([project.dir, "--json"], io, recordingRunner().run), 0);
+    assert.equal(await main([project.dir, "--json"], io, recordingRunner().run, recordingWriter().write), 0);
     assert.equal(errs.length, 0, "a --json run writes only to stdout");
 
     const document = soleJsonDocument(out);
@@ -155,7 +171,10 @@ test("--json carries every engine result field, including parseSkipped", async (
     assert.equal(result["hierarchyDepth"], 4);
     assert.equal(result["excludedDirectoryCount"], 3);
     assert.ok(!("crossScopeAmbiguities" in result), "omitted, not defaulted to zero");
-    assert.deepEqual(result["durationMs"], { parse: 21, group: 9, total: 30 });
+    const durations = result["durationMs"] as Record<string, number>;
+    assert.equal(durations["parse"], 21);
+    assert.equal(durations["group"], 9);
+    assert.ok(durations["total"]! >= 30, "the engine's total plus the page write");
   } finally {
     project.cleanup();
   }
@@ -165,12 +184,13 @@ test("prose is a rendering of the same fields", async () => {
   const project = tempDirectory();
   try {
     const { io, out, errs } = captureIo();
-    assert.equal(await main([project.dir], io, recordingRunner().run), 0);
+    assert.equal(await main([project.dir], io, recordingRunner().run, recordingWriter().write), 0);
     assert.equal(errs.length, 0);
     const text = out.join("\n");
     assert.ok(text.includes("29 nodes / 40 edges"), text);
     assert.ok(text.includes("4 (preserve 0 / reconstruct 4)"), text);
     assert.ok(text.includes(success.indexDirectory), text);
+    assert.ok(text.includes(join(success.outputDirectory, "view", "index.html")), text);
   } finally {
     project.cleanup();
   }
@@ -277,6 +297,63 @@ test("each engine failure stage keeps its own error shape and exits 1", async ()
       assert.equal(prose.out.length, 0);
       assert.ok(prose.errs.length > 0);
     }
+  } finally {
+    project.cleanup();
+  }
+});
+
+test("the page goes under the output root, named after the project directory", async () => {
+  const project = tempDirectory();
+  try {
+    const { write, seen } = recordingWriter();
+    // `x/.` is the directory `x`, not a directory called ".".
+    assert.equal(await main([`${project.dir}/.`], captureIo().io, recordingRunner().run, write), 0);
+    assert.deepEqual(seen, [
+      {
+        repositoryName: basename(project.dir),
+        viewDirectory: join(success.outputDirectory, "view"),
+      },
+    ]);
+  } finally {
+    project.cleanup();
+  }
+});
+
+test("a failed run writes no page", async () => {
+  const project = tempDirectory();
+  try {
+    const { write, seen } = recordingWriter();
+    const failure: EngineResult = { ok: false, stage: "group", error: { code: "EMPTY_GRAPH" } };
+    assert.equal(await main([project.dir], captureIo().io, recordingRunner(failure).run, write), 1);
+    assert.equal(seen.length, 0);
+  } finally {
+    project.cleanup();
+  }
+});
+
+test("a page that cannot be written is stage view, exit 1, and says the index stands", async () => {
+  const project = tempDirectory();
+  const failing: ViewWriter = () => ({
+    ok: false,
+    message: "could not write the page: denied",
+    error: { code: "VIEW_UNWRITABLE", path: "/project/.repohive/view/index.html", detail: "denied" },
+  });
+  try {
+    const { io, out, errs } = captureIo();
+    assert.equal(await main([project.dir, "--json"], io, recordingRunner().run, failing), 1);
+    assert.equal(errs.length, 0);
+    const document = soleJsonDocument(out);
+    assert.equal(document["schemaVersion"], 1);
+    assert.equal(document["command"], "index");
+    assert.equal(document["ok"], false);
+    assert.equal(document["stage"], "view");
+    assert.equal((document["error"] as Record<string, unknown>)["code"], "VIEW_UNWRITABLE");
+    assert.ok(String(document["message"]).includes(success.indexDirectory), String(document["message"]));
+
+    const prose = captureIo();
+    assert.equal(await main([project.dir], prose.io, recordingRunner().run, failing), 1);
+    assert.equal(prose.out.length, 0, "a failure is not printed as a result");
+    assert.ok(prose.errs.join("\n").includes("denied"));
   } finally {
     project.cleanup();
   }

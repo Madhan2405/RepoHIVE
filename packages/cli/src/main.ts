@@ -12,9 +12,6 @@
  * process. `cli.ts` is the only place that touches `process`.
  */
 
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { EXIT_FAILURE, EXIT_OK, EXIT_USAGE } from "./exit-codes.js";
 import { GROUP_SUMMARY, main as runGroup } from "./group.js";
 import { INDEX_SUMMARY, main as runIndex } from "./index-command.js";
@@ -27,6 +24,9 @@ import {
   type CommandName,
 } from "./json.js";
 import { PARSE_SUMMARY, main as runParse } from "./parse.js";
+import { readVersion } from "./version.js";
+
+export { readVersion };
 
 /** One dispatchable command. `run` returns the process exit code. */
 export interface CliCommand {
@@ -80,30 +80,6 @@ exit codes:
   2  usage error (unknown command or option, missing or nonexistent path)
 
 run \`repohive <command> --help\` for a command's own options`;
-}
-
-/**
- * This package's version, read from its own manifest.
- *
- * Read rather than compiled in so the number cannot drift from the manifest
- * npm publishes. `dist/main.js` sits one level under the package root, and a
- * published tarball always carries `package.json` beside `dist/`, so the same
- * relative path works installed and in the repository.
- */
-export function readVersion(): string {
-  try {
-    const manifestPath = resolve(dirname(fileURLToPath(import.meta.url)), "..", "package.json");
-    const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
-    if (typeof parsed === "object" && parsed !== null && "version" in parsed) {
-      const version = (parsed as { version: unknown }).version;
-      if (typeof version === "string") {
-        return version;
-      }
-    }
-  } catch {
-    // Fall through: an unreadable manifest must not stop the binary running.
-  }
-  return "0.0.0";
 }
 
 /** Report a usage error in whichever form the caller asked for. */

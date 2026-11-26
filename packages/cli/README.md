@@ -22,7 +22,8 @@ publishing is a separate, owner-driven change.
 
 ```
 repohive index <dir> [--out <dir>] [--json] [<grouping flags>]
-    parse, then group. -> <out>/graph.json + <out>/index/
+    parse, then group, then write the viewer page.
+    -> <out>/graph.json + <out>/index/ + <out>/view/index.html
 
 repohive parse <dir> [--out <dir>] [--include-generated] [--exclude a,b] [--json]
     stage 1 alone. -> <out>/graph.json
@@ -69,10 +70,12 @@ still to come.
 .repohive/
   graph.json    # stage-1 output
   index/        # the five-file contract: repository, nodes, edges, hierarchy, metadata
+  view/
+    index.html  # the viewer page, one self-contained file
 ```
 
 `--out <dir>` always names **the directory this command writes into**. For `index` that is the
-output root, which gains `graph.json` and an `index/` subdirectory. For `parse` it is where
+output root, which gains `graph.json` and the `index/` and `view/` subdirectories. For `parse` it is where
 `graph.json` lands. For `group` it is the directory that receives the five index files, so a sweep
 can put each run somewhere of its own.
 
@@ -91,7 +94,13 @@ stays separate and untouched.
 
 The package build turns `viewer/` into one file, `dist/viewer/template.html`: the Map of one repository, with a header
 naming it and a light or dark switch that follows the system until used. An installed CLI carries that file and needs
-no React, Vite or design package at run time. No command writes a filled page yet.
+no React, Vite or design package at run time.
+
+`index` fills that file with the Map of what it has just grouped and writes it as `view/index.html`, from the grouping
+result in memory. `group` writes no page. The header names the repository by the base name of the project directory.
+The page holds no absolute path, no timestamp and no random id, so the same index and name give the same bytes. If the
+page cannot be written, `index` fails with stage `view`: `graph.json` and `index/` are written and stay, and a page
+left by an earlier run is not removed.
 
 - It is self-contained: it opens from disk and makes no network request.
 - No fonts are bundled or fetched, so text uses the system's fallback faces.
@@ -137,7 +146,7 @@ consumers must ignore fields they do not know.
 **Not byte-reproducible.** Result documents carry measured durations, so two runs over identical
 input differ. The artifacts under `.repohive/` are the deterministic outputs; this document
 describes a run. `durationMs.total` is always present and always at least the sum of the stages
-named beside it.
+named beside it. For `index` it also includes writing the viewer page.
 
 Fields marked optional are **omitted** when the underlying stage omits them, rather than defaulted
 to zero.
@@ -234,6 +243,15 @@ deliberately not called `nodeCount`, which means the graph count everywhere else
 | `engine` | `1` | `error`: `{ code: "INVALID_OPTIONS" \| "OUTPUT_DIRECTORY_UNWRITABLE" \| "INTERNAL_ERROR", ... }` |
 | `parse` | `1` | `errors`: the parser's `ParseError[]`, each `{ reason, message, path? }` |
 | `group` | `1` | `error`: the core's `GroupingError` (`{ code, ... }`), and `graphPath` when there is one |
+| `view` | `1` | `error`: `{ code, ... }`. No viewer page was written |
+
+From `index`, a `view` failure means the index itself is complete. Its codes:
+
+| `error.code` | Extra | Meaning |
+|--------------|-------|---------|
+| `VIEWER_TEMPLATE_UNUSABLE` | `detail` | the installed package lacks its viewer template |
+| `VIEW_UNWRITABLE` | `path`, `detail` | the page could not be written |
+| `INTERNAL_ERROR` | `detail` | an unexpected failure while making the page |
 
 Stage errors are passed through from the engine, the parser and the core unmodified rather than
 reshaped, so a consumer can switch on the same codes the libraries define. `message` is the

@@ -7,12 +7,25 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { main } from "./main.js";
+import { parseIndex } from "@repohive/core";
+import { adaptIndexToZoomMap } from "@repohive/views";
+import { main, readVersion } from "./main.js";
+import type { ViewerData } from "./viewer-data.js";
 
 const sampleDirectory = fileURLToPath(
   new URL("../../../fixtures/sample-java-project", import.meta.url),
@@ -72,7 +85,10 @@ const expected: Record<string, string> = {
   ),
 };
 
-test("index writes graph.json and the five files, identically on every run", async () => {
+/** The page's digest is compared between runs; the rest against the recorded values. */
+const VIEW_PAGE = "view/index.html";
+
+test("index writes the graph, the five files and the page, identically on every run", async () => {
   const sample = sampleCopy();
   try {
     const runs: Record<string, string>[] = [];
@@ -87,8 +103,72 @@ test("index writes graph.json and the five files, identically on every run", asy
       assert.equal(result["parseSkipped"], false);
       runs.push(digests(output));
     }
-    assert.deepEqual(runs[0], expected);
+    const { [VIEW_PAGE]: page, ...artifacts } = runs[0]!;
+    assert.deepEqual(artifacts, expected);
+    assert.ok(page !== undefined, "view/ holds the page and nothing else");
     assert.deepEqual(runs[1], runs[0]);
+  } finally {
+    sample.cleanup();
+  }
+});
+
+test("the page holds the sample's map and no path of this machine", async () => {
+  const sample = sampleCopy();
+  try {
+    const { io, out } = captureIo();
+    assert.equal(await main(["index", sample.project], io), 0, out.join("\n"));
+    const html = readFileSync(join(sample.project, ".repohive", VIEW_PAGE), "utf8");
+
+    const element = /<script id="repohive-data" type="application\/json">(.*?)<\/script>/s.exec(html);
+    const data = JSON.parse(element![1]!) as ViewerData;
+    assert.deepEqual(data.repository, { name: "project" });
+    assert.deepEqual(data.meta, { cliVersion: readVersion(), indexFormatVersion: 1 });
+    const index = parseIndex(join(sample.project, ".repohive", "index"));
+    assert.ok(index.ok);
+    assert.deepEqual(
+      data.zoomMap,
+      adaptIndexToZoomMap(index.value.hierarchy, index.value.metadata, "project"),
+      "the in-memory page says what the written index says",
+    );
+    for (const path of [sample.dir, realpathSync(sample.dir), sampleDirectory]) {
+      assert.ok(!html.includes(path), `the page names ${path}`);
+    }
+  } finally {
+    sample.cleanup();
+  }
+});
+
+test("a page that cannot be written leaves the index in place", async () => {
+  const sample = sampleCopy();
+  try {
+    const output = join(sample.dir, "out");
+    mkdirSync(output);
+    // A file where the view directory belongs.
+    writeFileSync(join(output, "view"), "in the way");
+    const { io, out, errs } = captureIo();
+    assert.equal(await main(["index", sample.project, "--out", output, "--json"], io), 1);
+    assert.equal(errs.length, 0);
+    const failure = JSON.parse(out[0]!) as { stage: string; error: { code: string } };
+    assert.equal(failure.stage, "view");
+    assert.equal(failure.error.code, "VIEW_UNWRITABLE");
+
+    const { view: inTheWay, ...artifacts } = digests(output);
+    assert.ok(inTheWay !== undefined);
+    assert.deepEqual(artifacts, expected);
+  } finally {
+    sample.cleanup();
+  }
+});
+
+test("group over an existing graph writes no view/", async () => {
+  const sample = sampleCopy();
+  try {
+    const { io, errs } = captureIo();
+    const output = join(sample.dir, "out");
+    assert.equal(await main(["parse", sample.project, "--out", output], io), 0, errs.join("\n"));
+    assert.equal(await main(["group", join(output, "graph.json")], io), 0, errs.join("\n"));
+    assert.deepEqual(digests(output), expected);
+    assert.ok(!existsSync(join(output, "view")));
   } finally {
     sample.cleanup();
   }

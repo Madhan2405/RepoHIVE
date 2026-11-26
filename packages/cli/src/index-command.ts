@@ -1,5 +1,6 @@
 /**
- * `repohive index` - the product interface: parse, then group, in one call.
+ * `repohive index` - the product interface: parse, then group, in one call,
+ * then write the viewer page from the grouping output in memory.
  *
  * The two stages stay separately invokable as `parse` and `group` because
  * algorithm spec Req 4.4 requires boundary sweeps without code changes, and
@@ -12,6 +13,9 @@
  * This command is an argument surface and a renderer over that one call, and
  * takes the call itself as a parameter so the surface is testable without a
  * Java project.
+ *
+ * The page is not the engine's artifact. It is written here after a successful
+ * group, and a failure to write it leaves the index in place.
  *
  * v1 always parses. Skipping a parse when `graph.json` looks current is the
  * snapshot-id seam; the cheap substitute is an mtime comparison, and a wrong
@@ -32,6 +36,7 @@ import {
   indexProject,
   type EngineOptions,
   type EngineResult,
+  type EngineSuccess,
 } from "@repohive/engine";
 import { EXIT_FAILURE, EXIT_OK, EXIT_USAGE } from "./exit-codes.js";
 import { GROUPING_FLAG_USAGE, parseGroupingArgv } from "./grouping-args.js";
@@ -42,25 +47,34 @@ import {
   engineFailureMessage,
   successDocument,
   usageFailureDocument,
+  viewFailureDocument,
   type JsonDurations,
 } from "./json.js";
 import { resolveFromCwd } from "./paths.js";
+import {
+  repositoryNameOf,
+  VIEW_DIRECTORY_NAME,
+  writeViewFromGroupingOutput,
+  type ViewTarget,
+  type ViewWriteResult,
+} from "./view-page.js";
 
-export const INDEX_SUMMARY = "parse then group a Java project into .repohive/";
+export const INDEX_SUMMARY = "parse, group and write the viewer into .repohive/";
 
-const USAGE = `RepoHIVE index - parse then group a Java project
+const USAGE = `RepoHIVE index - parse then group a Java project, and write its viewer page
 
 usage: repohive index <dir> [options]
 
 options:
-  --out <dir>                     output root for both artifacts
+  --out <dir>                     output root for everything written
                                   (default <dir>/.repohive)
 ${GROUPING_FLAG_USAGE}
   --json                          machine-readable output on stdout
   --help                          show this message
 
-writes <out>/graph.json and <out>/index/, the five-file contract. <dir> is
-required. the parse-stage exclusion flags live on \`repohive parse\`.`;
+writes <out>/graph.json, <out>/index/ (the five-file contract) and
+<out>/view/index.html. <dir> is required. the parse-stage exclusion flags live
+on \`repohive parse\`.`;
 
 /** Everything a successful run reports. Mirrors the engine's success fields. */
 export interface IndexResultJson {
@@ -85,11 +99,18 @@ export interface IndexResultJson {
 /** The orchestration call, injectable so tests never touch a Java project. */
 export type IndexRunner = (options: EngineOptions) => Promise<EngineResult>;
 
+/** The viewer-page write, injectable for the same reason. */
+export type ViewWriter = (
+  output: EngineSuccess["groupingOutput"],
+  target: ViewTarget,
+) => ViewWriteResult;
+
 /** Run the index CLI. Returns the process exit code. */
 export async function main(
   argv: readonly string[],
   io: CliIo = consoleIo,
   run: IndexRunner = indexProject,
+  writeView: ViewWriter = writeViewFromGroupingOutput,
 ): Promise<number> {
   const parsed = parseGroupingArgv(argv, {
     maxPositionals: 1,
@@ -149,6 +170,24 @@ export async function main(
 
   const { value } = result;
 
+  const viewStartedAt = performance.now();
+  const view = writeView(value.groupingOutput, {
+    repositoryName: repositoryNameOf(projectDirectory),
+    viewDirectory: join(value.outputDirectory, VIEW_DIRECTORY_NAME),
+  });
+  // Added to the engine's total, which ends before the page is written.
+  const totalMs = value.durationMs.total + (performance.now() - viewStartedAt);
+
+  if (!view.ok) {
+    const message = `the viewer page was not written: ${view.message} (the index in ${value.indexDirectory} is complete)`;
+    if (json) {
+      emitJson(io, viewFailureDocument("index", message, view.error));
+      return EXIT_FAILURE;
+    }
+    io.error(`index: ${message}`);
+    return EXIT_FAILURE;
+  }
+
   if (json) {
     const document: IndexResultJson = {
       outputDirectory: value.outputDirectory,
@@ -172,7 +211,7 @@ export async function main(
       durationMs: {
         parse: value.durationMs.parse,
         group: value.durationMs.group,
-        total: value.durationMs.total,
+        total: totalMs,
       },
     };
     emitJson(io, successDocument("index", document));
@@ -189,10 +228,11 @@ export async function main(
   io.log(`  depth    : ${value.hierarchyDepth}`);
   io.log(`  output   : ${value.outputDirectory}`);
   io.log(`  index    : ${value.indexDirectory}`);
+  io.log(`  view     : ${view.viewPath}`);
   io.log(
-    `  timing   : parse ${round(value.durationMs.parse)} + group ${round(
+    `  timing   : parse ${round(value.durationMs.parse)}, group ${round(
       value.durationMs.group,
-    )} = ${round(value.durationMs.total)}`,
+    )}, total ${round(totalMs)}`,
   );
   io.log("  result   : OK");
   return EXIT_OK;

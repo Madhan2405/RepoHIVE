@@ -12,10 +12,12 @@
  * unmodified from the engine, the parser or the core rather than reshaped.
  *
  * `stage` extends the engine's failure stages ("engine" | "parse" | "group")
- * with one CLI-level value, "usage": the request never ran because the command
- * line could not be turned into one. It pairs with exit code 2; every other
- * stage pairs with exit code 1. A failure arm this CLI does not recognize is
- * reported as stage "engine" with code `INTERNAL_ERROR`.
+ * with two CLI-level values. "usage": the request never ran because the command
+ * line could not be turned into one; it pairs with exit code 2, and every other
+ * stage pairs with exit code 1. "view": there is no viewer page, because the
+ * index could not be read or the page could not be made or written. A failure
+ * arm this CLI does not recognize is reported as stage "engine" with code
+ * `INTERNAL_ERROR`.
  *
  * Not reproducible byte for byte: result documents carry measured durations, so
  * two runs over identical input differ. The on-disk artifacts under `.repohive/`
@@ -26,6 +28,7 @@ import { describeError, type GroupingError } from "@repohive/core";
 import { describeEngineFailure, type EngineError, type EngineFailure } from "@repohive/engine";
 import type { ParseError } from "@repohive/parser";
 import type { CliIo } from "./io.js";
+import type { ViewError } from "./view-page.js";
 
 /**
  * Bumped only when a field is renamed, removed or changes meaning. Adding a
@@ -33,11 +36,11 @@ import type { CliIo } from "./io.js";
  */
 export const SCHEMA_VERSION = 1;
 
-/** The four decided command names. `view` is declared but not shipped yet. */
+/** The four command names. */
 export type CommandName = "index" | "parse" | "group" | "view";
 
 /** Where the failure happened. "usage" is CLI-level; the rest are the engine's. */
-export type FailureStage = "usage" | EngineFailure["stage"];
+export type FailureStage = "usage" | "view" | EngineFailure["stage"];
 
 /**
  * Wall-clock cost of the stages that ran, in milliseconds, measured on a
@@ -71,6 +74,7 @@ export type JsonFailureDocument = {
   | { stage: "engine"; error: EngineError }
   | { stage: "parse"; errors: readonly ParseError[] }
   | { stage: "group"; error: GroupingError; graphPath?: string }
+  | { stage: "view"; error: ViewError }
 );
 
 export function successDocument<TResult>(
@@ -125,6 +129,15 @@ export function engineStageFailureDocument(
   error: EngineError,
 ): JsonFailureDocument {
   return { schemaVersion: SCHEMA_VERSION, command, ok: false, stage: "engine", message, error };
+}
+
+/** No viewer page. After `index`, the index itself was written and stays. */
+export function viewFailureDocument(
+  command: CommandName,
+  message: string,
+  error: ViewError,
+): JsonFailureDocument {
+  return { schemaVersion: SCHEMA_VERSION, command, ok: false, stage: "view", message, error };
 }
 
 /** Something threw where a value was promised. */
