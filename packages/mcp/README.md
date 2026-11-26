@@ -152,7 +152,7 @@ Input:
 {
   level: number;    // integer >= 0; out of range fails naming the valid range
   offset?: number;  // integer >= 0, default 0
-  limit?: number;   // integer 1..500, default 100
+  limit?: number;   // integer 1..500, default 30
 }
 ```
 
@@ -291,7 +291,7 @@ Input:
 ```ts
 {
   nodeId: string;   // exact id of the entity about to change
-  limit?: number;   // integer 1..2000 per list, default 500
+  limit?: number;   // integer 1..2000 per list, default 100
 }
 ```
 
@@ -327,7 +327,7 @@ Input (all optional; filters compose):
   regionId?: string;    // exact region id, e.g. "pkg:com.example.orders"; unknown ids fail with guidance
   groupId?: string;     // the one decision that produced this group node (exact regionId join)
   offset?: number;      // integer >= 0, default 0
-  limit?: number;       // integer 1..500, default 100
+  limit?: number;       // integer 1..500, default 40
 }
 ```
 

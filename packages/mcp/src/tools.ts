@@ -29,14 +29,18 @@ export type ToolResult<T> = { ok: true; value: T } | { ok: false; message: strin
 const ok = <T>(value: T): ToolResult<T> => ({ ok: true, value });
 const fail = <T>(message: string): ToolResult<T> => ({ ok: false, message });
 
-/** Defaults and bounds shared by the zod schemas (server.ts) and handlers. */
+/**
+ * Defaults and bounds shared by the zod schemas (server.ts) and handlers. The
+ * defaults are small enough that one result stays near 40,000 characters of
+ * text on a repository of about 30,000 nodes.
+ */
 export const LIMITS = {
-  hierarchyNodes: { default: 100, max: 500 },
+  hierarchyNodes: { default: 30, max: 500 },
   findMatches: { default: 20, max: 100 },
   detailEdges: { default: 100, max: 500 },
   detailChildren: { max: 50 },
-  blastNodes: { default: 500, max: 2000 },
-  regionDecisions: { default: 100, max: 500 },
+  blastNodes: { default: 100, max: 2000 },
+  regionDecisions: { default: 40, max: 500 },
 } as const;
 
 const ID_SHAPE_HINT =
