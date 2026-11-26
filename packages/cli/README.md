@@ -1,8 +1,8 @@
 # repohive
 
 The RepoHIVE command line interface. Publishes unscoped as `repohive`, depending on
-`@repohive/shared`, `@repohive/parser`, `@repohive/core` and `@repohive/engine` rather than bundling
-them.
+`@repohive/shared`, `@repohive/parser`, `@repohive/core`, `@repohive/engine` and `@repohive/views`
+rather than bundling them.
 
 ```
 npm i -g repohive      # then: repohive index .

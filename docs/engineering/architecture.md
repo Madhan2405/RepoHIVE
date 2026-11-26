@@ -113,7 +113,7 @@ packages/
 ```
 
 `shared` is the leaf dependency. `parser` and `core` depend only on `shared`; `engine` depends on
-those three, and `cli` depends on all four. Nothing in `shared`, `parser`, `core` or `engine` may import from `web`,
+those three, and `cli` depends on all four and on `views`. Nothing in `shared`, `parser`, `core` or `engine` may import from `web`,
 `views`, `indexer`, `cli` or any later ecosystem package (an MCP server), and none holds AWS, network or compression code
 (`engine/src/boundary.test.ts` scans for it).
 

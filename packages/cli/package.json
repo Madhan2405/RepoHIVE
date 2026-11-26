@@ -21,7 +21,8 @@
     "@repohive/shared": "0.0.0",
     "@repohive/parser": "0.0.0",
     "@repohive/core": "0.0.0",
-    "@repohive/engine": "0.0.0"
+    "@repohive/engine": "0.0.0",
+    "@repohive/views": "0.0.0"
   },
   "devDependencies": {
     "@repohive/design": "0.0.0",
