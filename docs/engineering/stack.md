@@ -73,6 +73,22 @@ Tests: **Vitest** (`^4.1.5`) with Testing Library. In `web` it runs two projects
 The root still lists `shadcn ^4.12.0` in `devDependencies`, but its `components.json` is gone and nothing imports it, so
 it is a leftover to drop.
 
+## CLI viewer build (`packages/cli`)
+
+`packages/cli/viewer/` is built by `vite build --config viewer/vite.config.ts` into `dist/viewer/template.html`. All of
+these are `devDependencies` with exact pins; the versions other than the plugin's are the ones the lockfile already had.
+
+| Package | Version | Licence | Role |
+|---------|---------|---------|------|
+| `vite-plugin-singlefile` | `2.3.4` | MIT | inlines scripts and styles into the page; peers `vite ^5.4.21 \|\| ^6 \|\| ^7 \|\| ^8` and, optionally, `rollup ^4.59.0`; one dependency, `picomatch` (MIT) |
+| `vite` | `7.3.6` | MIT | the build |
+| `@vitejs/plugin-react` | `4.7.0` | MIT | JSX |
+| `react`, `react-dom` | `19.2.8` | MIT | bundled into the page |
+| `@types/react`, `@types/react-dom` | `19.2.18`, `19.2.4` | MIT | `tsc --noEmit -p packages/cli/viewer` |
+| `@repohive/design` | `0.0.0` | AGPL-3.0-or-later | the Map screen and its styles, compiled from source |
+
+The viewer's type check reads the built types of `@repohive/views`, so build first.
+
 ## Tool choices with history
 
 **Next.js stays for `packages/web`.** The UI lives in `packages/design`, which imports nothing from `next/*`, so the
@@ -88,13 +104,12 @@ defeat.
 `workspace` surfaces that were its only importers. The viewer's own canvas lays out deterministically and
 stays off React Flow.
 
-**Vite is approved for the CLI's single-file viewer artifact** (decision, 2026-08-23), using
-`vite-plugin-singlefile` to inline all JS and CSS into one `.html`. This is an *addition* alongside
-Next.js, not a replacement: `packages/web` stays on Next.js. Recorded as a decision, **not yet as repo
-state**: neither `vite` nor `vite-plugin-singlefile` appears in any manifest. (`@vitejs/plugin-react
-^4.3.0` sits in `web` devDependencies for Vitest, which is a different thing.) The plugin version and its
-Vite compatibility range were not verifiable from this repository. An earlier blanket "do not
-reintroduce Vite" line here was aimed at protecting the viewer app and wrongly forbade this.
+**Vite builds the CLI's single-file viewer** (decision, 2026-08-23), with `vite-plugin-singlefile` inlining all JS
+and CSS into one `.html`. This is an *addition* alongside Next.js, not a replacement: `packages/web` stays on Next.js.
+Both are `devDependencies` of `packages/cli` (table under "CLI viewer build"), so an installed CLI carries the built
+HTML file and none of the build tools. (`@vitejs/plugin-react` also sits in `web` devDependencies for Vitest, which is a
+different thing.) An earlier blanket "do not reintroduce Vite" line here was aimed at protecting the viewer app and
+wrongly forbade this.
 
 ## How to read this file
 
@@ -175,7 +190,7 @@ Run from the repo root.
 |---------|--------|
 | `npm run build` | `tsc -b packages/parser packages/core packages/engine packages/views packages/indexer`, then `node packages/views/scripts/write-views-version.mjs` (writes `packages/views/dist/views-version.json`) |
 | `npm run typecheck` | **identical to `build`**, see below |
-| `npm run build:cli` | `npm run build --workspace repohive`: `tsc -b` in `packages/cli`, which also builds `shared`, `parser`, `core` and `engine` through project references. The root `build` leaves the CLI out |
+| `npm run build:cli` | `npm run build --workspace repohive`: `tsc -b` in `packages/cli`, which also builds `shared`, `parser`, `core` and `engine` through project references, then the Vite build of the viewer page. The root `build` leaves the CLI out |
 | `npm test` | `npm run test --workspaces --if-present` |
 | `npm test --workspace repohive` | the CLI suite; builds first |
 | `npm run parse -- <dir>` | `repohive parse`: Java tree → `<dir>/.repohive/graph.json` (needs `build:cli`) |

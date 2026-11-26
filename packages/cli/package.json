@@ -13,15 +13,25 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && vite build --config viewer/vite.config.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsc -b && node ../../scripts/run-node-tests.mjs"
+    "test": "tsc -b && vite build --config viewer/vite.config.ts && node ../../scripts/run-node-tests.mjs"
   },
   "dependencies": {
     "@repohive/shared": "0.0.0",
     "@repohive/parser": "0.0.0",
     "@repohive/core": "0.0.0",
     "@repohive/engine": "0.0.0"
+  },
+  "devDependencies": {
+    "@repohive/design": "0.0.0",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "@vitejs/plugin-react": "4.7.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "vite": "7.3.6",
+    "vite-plugin-singlefile": "2.3.4"
   },
   "engines": {
     "node": ">=24"
