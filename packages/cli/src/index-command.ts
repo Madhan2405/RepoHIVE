@@ -33,6 +33,7 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import {
+  INDEX_FORMAT_VERSION,
   indexProject,
   type EngineOptions,
   type EngineResult,
@@ -76,11 +77,15 @@ writes <out>/graph.json, <out>/index/ (the five-file contract) and
 <out>/view/index.html. <dir> is required. the parse-stage exclusion flags live
 on \`repohive parse\`.`;
 
-/** Everything a successful run reports. Mirrors the engine's success fields. */
+/** Everything a successful run reports: the engine's success fields and the page. */
 export interface IndexResultJson {
   outputDirectory: string;
   graphPath: string;
   indexDirectory: string;
+  /** The format version the index files were written in. */
+  indexFormatVersion: number;
+  /** Absolute path of `view/index.html`. */
+  viewPath: string;
   /** Always false in v1: the engine always parses. */
   parseSkipped: boolean;
   nodeCount: number;
@@ -93,6 +98,8 @@ export interface IndexResultJson {
   /** Omitted when the parse stage omits them, rather than defaulted to zero. */
   crossScopeAmbiguities?: number;
   excludedDirectoryCount?: number;
+  /** Files the parse stage left out, with the reason for each. Omitted when none. */
+  skippedFiles?: EngineSuccess["skippedFiles"];
   durationMs: JsonDurations;
 }
 
@@ -195,6 +202,8 @@ export async function main(
       // write off. This one never does, so the fallback names the same file.
       graphPath: value.graphPath ?? join(value.outputDirectory, "graph.json"),
       indexDirectory: value.indexDirectory,
+      indexFormatVersion: INDEX_FORMAT_VERSION,
+      viewPath: view.viewPath,
       parseSkipped: value.parseSkipped,
       nodeCount: value.nodeCount,
       edgeCount: value.edgeCount,
@@ -207,6 +216,9 @@ export async function main(
         : {}),
       ...(value.excludedDirectoryCount !== undefined
         ? { excludedDirectoryCount: value.excludedDirectoryCount }
+        : {}),
+      ...(value.skippedFiles !== undefined && value.skippedFiles.length > 0
+        ? { skippedFiles: value.skippedFiles }
         : {}),
       durationMs: {
         parse: value.durationMs.parse,

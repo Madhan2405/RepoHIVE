@@ -101,6 +101,10 @@ test("index writes the graph, the five files and the page, identically on every 
       assert.equal(result["graphPath"], join(output, "graph.json"));
       assert.ok(existsSync(join(output, "graph.json")), "graph.json is part of the layout");
       assert.equal(result["parseSkipped"], false);
+      assert.equal(result["indexFormatVersion"], 1);
+      assert.equal(result["viewPath"], join(output, "view", "index.html"));
+      assert.ok(existsSync(join(output, "view", "index.html")));
+      assert.ok(!("skippedFiles" in result));
       runs.push(digests(output));
     }
     const { [VIEW_PAGE]: page, ...artifacts } = runs[0]!;

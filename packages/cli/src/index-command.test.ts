@@ -11,7 +11,12 @@ import { test } from "node:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { EngineOptions, EngineResult, EngineSuccess } from "@repohive/engine";
+import {
+  INDEX_FORMAT_VERSION,
+  type EngineOptions,
+  type EngineResult,
+  type EngineSuccess,
+} from "@repohive/engine";
 import { main, type IndexRunner, type ViewWriter } from "./index-command.js";
 import type { ViewTarget } from "./view-page.js";
 
@@ -162,6 +167,9 @@ test("--json carries every engine result field, including parseSkipped", async (
     assert.equal(result["outputDirectory"], success.outputDirectory);
     assert.equal(result["graphPath"], success.graphPath);
     assert.equal(result["indexDirectory"], success.indexDirectory);
+    assert.equal(result["indexFormatVersion"], INDEX_FORMAT_VERSION);
+    assert.equal(result["viewPath"], join(success.outputDirectory, "view", "index.html"));
+    assert.ok(!("skippedFiles" in result), "omitted when the engine reports none");
     assert.equal(result["parseSkipped"], false, "v1 always parses");
     assert.equal(result["nodeCount"], 29);
     assert.equal(result["edgeCount"], 40);
@@ -175,6 +183,26 @@ test("--json carries every engine result field, including parseSkipped", async (
     assert.equal(durations["parse"], 21);
     assert.equal(durations["group"], 9);
     assert.ok(durations["total"]! >= 30, "the engine's total plus the page write");
+  } finally {
+    project.cleanup();
+  }
+});
+
+test("skipped files are reported only when the engine reports some", async () => {
+  const project = tempDirectory();
+  const skipped = [{ reason: "file-unreadable" as const, message: "could not read", path: "A.java" }];
+  try {
+    for (const [reported, expected] of [
+      [skipped, skipped],
+      [[], undefined],
+    ] as const) {
+      const { io, out } = captureIo();
+      const runner = recordingRunner({ ok: true, value: { ...success, skippedFiles: reported } });
+      assert.equal(await main([project.dir, "--json"], io, runner.run, recordingWriter().write), 0);
+      const result = soleJsonDocument(out)["result"] as Record<string, unknown>;
+      assert.deepEqual(result["skippedFiles"], expected);
+      assert.equal("skippedFiles" in result, expected !== undefined);
+    }
   } finally {
     project.cleanup();
   }

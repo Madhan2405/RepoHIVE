@@ -170,6 +170,8 @@ to zero.
     "outputDirectory": "/abs/project/.repohive",
     "graphPath": "/abs/project/.repohive/graph.json",
     "indexDirectory": "/abs/project/.repohive/index",
+    "indexFormatVersion": 1,
+    "viewPath": "/abs/project/.repohive/view/index.html",
     "parseSkipped": false,
     "nodeCount": 29,
     "edgeCount": 6,
@@ -184,8 +186,11 @@ to zero.
 
 `nodeCount` and `edgeCount` are the parse-stage counts, the contents of `graph.json`.
 `preserveCount` and `reconstructCount` are raw decision counts and include degenerate regions;
-per-region detail is in `index/metadata.json`. Two optional fields appear only when there is
-something to report: `crossScopeAmbiguities` and `excludedDirectoryCount`.
+per-region detail is in `index/metadata.json`. `indexFormatVersion` is the version written into the
+index files, and `viewPath` is the viewer page. Three optional fields appear only when there is
+something to report: `crossScopeAmbiguities`, `excludedDirectoryCount` and `skippedFiles` (a list of
+the parser's `{ reason, message, path? }`). This CLI does not ask the engine to tolerate file errors,
+so a file that cannot be parsed fails the run and `skippedFiles` is not expected to appear.
 
 ### `parse` success
 
