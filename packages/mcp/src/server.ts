@@ -16,8 +16,10 @@
  * starting the transport, because no client is attached then.
  */
 
+import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -353,10 +355,22 @@ async function main(): Promise<void> {
   await server.connect(new StdioServerTransport());
 }
 
-// Executed only when run as a script (directly or via the bin shim), not when
-// imported by a test.
-const entry = process.argv[1];
-if (entry !== undefined && (entry.endsWith("server.js") || entry.endsWith("repohive-mcp"))) {
+/**
+ * Whether this module is the script Node was started with, directly or through
+ * the bin link. Compared by real path, not by name: a program that imports this
+ * package must not find a server taking over its stdio.
+ */
+function isEntryScript(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryScript()) {
   main().catch((cause: unknown) => {
     console.error(
       `repohive-mcp: fatal: ${cause instanceof Error ? cause.message : String(cause)}`,
