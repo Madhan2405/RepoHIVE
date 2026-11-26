@@ -1,5 +1,5 @@
 {
-  "name": "repohive",
+  "name": "repohive-monorepo",
   "version": "0.0.0",
   "private": true,
   "description": "RepoHIVE - Repository Hierarchical Indexing & Visualization Engine. Transforms a flat dependency graph into a navigable multi-level hierarchy. (Command names are placeholders.)",
