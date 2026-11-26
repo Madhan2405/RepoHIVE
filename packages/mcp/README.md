@@ -91,7 +91,8 @@ error (with the pipeline commands to fix it) until a valid index appears. Loads 
 size+mtime signature of the five files, so re-running the pipeline into the same directory is picked up
 on the next tool call — a long-lived server never serves a stale index.
 
-Diagnostics go to stderr; stdout carries only the protocol.
+Diagnostics go to stderr; stdout carries only the protocol. `--help` and `--version` are the exception: they
+print to stdout and exit without starting the server. An unknown flag exits with code 2.
 
 ## The tools
 

@@ -236,6 +236,12 @@ test("resolveIndexDirFromArgs rejects bad invocations with specific messages", (
   const conflicting = resolveIndexDirFromArgs(["--index", "/a", "/b"], {}, cwd);
   assert.equal(conflicting.ok, false);
 
-  const help = resolveIndexDirFromArgs(["--help"], {}, cwd);
-  assert.deepEqual(help, { ok: true, help: true });
+  assert.deepEqual(resolveIndexDirFromArgs(["--help"], {}, cwd), { ok: true, help: true });
+  assert.deepEqual(resolveIndexDirFromArgs(["-h"], {}, cwd), { ok: true, help: true });
+  assert.deepEqual(resolveIndexDirFromArgs(["--version"], {}, cwd), { ok: true, version: true });
+
+  // An unknown flag is an error wherever it stands, and is never read as a path.
+  for (const argv of [["--help", "--frobnicate"], ["--version", "-x"], ["--index", "-x"]]) {
+    assert.equal(resolveIndexDirFromArgs(argv, {}, cwd).ok, false, argv.join(" "));
+  }
 });

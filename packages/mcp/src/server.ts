@@ -11,9 +11,12 @@
  * can never be steered into reading arbitrary filesystem paths at tool-call
  * time.
  *
- * stdout carries the MCP protocol; every diagnostic goes to stderr.
+ * stdout carries the MCP protocol; every diagnostic goes to stderr. The one
+ * exception is --help and --version: they print to stdout and exit without
+ * starting the transport, because no client is attached then.
  */
 
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -33,19 +36,24 @@ import {
 import type { IndexView } from "./view.js";
 
 const SERVER_NAME = "repohive";
-const SERVER_VERSION = "0.0.0";
+const SERVER_VERSION = (createRequire(import.meta.url)("../package.json") as { version: string })
+  .version;
 
 const USAGE = `repohive-mcp - read-only MCP server (stdio) over one RepoHIVE index
 
 usage: repohive-mcp [[--index] <path>]
        REPOHIVE_INDEX=<path> repohive-mcp
+       repohive-mcp --help | --version
 
 <path> is an index directory (repository.json, hierarchy.json, nodes.json,
 edges.json, metadata.json) or a project directory that holds .repohive/index/.
 The index directory wins when both match. A path argument wins over
 REPOHIVE_INDEX; with neither, the working directory is read as <path>. The
 choice is made once, at startup. Relative paths resolve against the working
-directory; prefer an absolute path in MCP client configuration.`;
+directory; prefer an absolute path in MCP client configuration.
+
+  -h, --help   print this help and exit
+  --version    print the version and exit`;
 
 const INSTRUCTIONS = `Read-only access to a RepoHIVE index: a Java repository's dependency graph grouped
 into a multi-level hierarchy (repository -> groups -> files -> classes/functions), with a recorded
@@ -67,6 +75,7 @@ const SOURCE_LABELS: Record<LaunchSource, string> = {
 export type ResolveArgsResult =
   | { ok: true; indexDir: string; source: LaunchSource }
   | { ok: true; help: true }
+  | { ok: true; version: true }
   | { ok: false; message: string };
 
 /**
@@ -80,14 +89,21 @@ export function resolveIndexDirFromArgs(
 ): ResolveArgsResult {
   const positionals: string[] = [];
   let indexFlag: string | undefined;
+  let help = false;
+  let version = false;
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i]!;
     if (token === "--help" || token === "-h") {
-      return { ok: true, help: true };
+      help = true;
+      continue;
+    }
+    if (token === "--version") {
+      version = true;
+      continue;
     }
     if (token === "--index") {
       const value = argv[++i];
-      if (value === undefined || value.startsWith("--")) {
+      if (value === undefined || value.startsWith("-")) {
         return { ok: false, message: "--index requires a directory path" };
       }
       indexFlag = value;
@@ -98,6 +114,8 @@ export function resolveIndexDirFromArgs(
     }
     positionals.push(token);
   }
+  if (help) return { ok: true, help: true };
+  if (version) return { ok: true, version: true };
   if (positionals.length > 1) {
     return { ok: false, message: `unexpected extra argument: ${positionals[1]}` };
   }
@@ -305,8 +323,13 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
+  // No client is attached for these two, so they answer on stdout.
   if ("help" in resolved) {
-    console.error(USAGE);
+    process.stdout.write(`${USAGE}\n`);
+    return;
+  }
+  if ("version" in resolved) {
+    process.stdout.write(`${SERVER_VERSION}\n`);
     return;
   }
 
