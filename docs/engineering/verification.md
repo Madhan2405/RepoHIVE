@@ -134,7 +134,9 @@ and `npm run type-check --workspace @repohive/web` exit 0. `next build` was not 
 
 Measured 2026-11-26, Linux arm64, Node v24.22.0, after the `group` and `parse` wrappers moved into `packages/cli`:
 `parser` 244 / 244, `core` 164 / 164 (the 12 tests of the `group` command are now in the CLI), `engine` 77 / 77,
-`repohive` (the CLI) 58 / 58, and 70 / 70 after the viewer page and its tests were added.
+`repohive` (the CLI) 58 / 58, 70 / 70 after the viewer page and its tests were added, and 103 / 103 after `index` and
+`view` began writing the page. One of those tests runs only on Linux (it stands in for `xdg-open`) and is skipped
+elsewhere.
 
 ### Gates for the design package
 

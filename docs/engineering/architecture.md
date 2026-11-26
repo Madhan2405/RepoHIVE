@@ -26,7 +26,8 @@ assessment → adaptive preserve-vs-reconstruct construction → hierarchy assem
 `index/` contents: `repository.json`, `hierarchy.json`, `nodes.json`, `edges.json`, `metadata.json`.
 The list is enforced in `packages/core/src/index-serializer.ts`; the layout is below.
 
-`graph.json`, `index/` and the CLI's `.repohive/` (which holds both) are **git-ignored generated artifacts**.
+`graph.json`, `index/` and the CLI's `.repohive/` (which holds both, and the viewer page `view/index.html`) are
+**git-ignored generated artifacts**.
 Reverting code does not restore the artifacts that matched it; re-run the pipeline.
 
 ## The index format
@@ -104,7 +105,7 @@ packages/
   parser/       Tree-Sitter Java → graph.json
   core/         grouping algorithm + blast radius
   engine/       parse then group in one call (`indexProject`), progress, snapshot-id inputs
-  cli/          the `repohive` command line: `index`, `parse`, `group` (ecosystem)
+  cli/          the `repohive` command line: `index`, `parse`, `group`, `view` (ecosystem)
   views/        the viewer's response bodies as pure functions of a parsed index (ecosystem)
   indexer/      the hosted indexing job: pre-check, tarball fetch, run, views, publish (ecosystem)
   design/       tokens, components, screens, canvases and the contract every screen receives (ecosystem)
@@ -123,13 +124,16 @@ do not import each other. `engineVersion` and `configDigest(options)` are what a
 `repohive parse` and `repohive group` run one stage alone; the root `parse` and `group` npm scripts run them.
 
 **The CLI holds no pipeline logic.** `packages/cli` (npm name `repohive`) is argument handling, prose and `--json`
-documents over `indexProject`, `parseProject` and `groupGraphToIndex`. The engine packages have no command-line
+documents over `indexProject`, `parseProject`, `groupGraphToIndex` and `parseIndex`. The engine packages have no command-line
 entry of their own besides the demo scripts. The root `build` does not include the CLI, because the indexer image runs
 the root `build` without the CLI's sources; build it with `npm run build:cli`.
 
 **The CLI carries the viewer as one built file.** `packages/cli/viewer/` mounts the design package's `MapScreen` behind
 an offline host (inert links, a client that rejects) and Vite inlines it into `dist/viewer/template.html`, which the
-CLI fills with a repository's zoom map. React, Vite and `design` are build-time dependencies only.
+CLI fills with a repository's zoom map (`adaptIndexToZoomMap`) and writes to `view/index.html`. `index` builds the map
+from the grouping output in memory (`fromGroupingOutput`), `view` from the written index (`parseIndex`), and the two
+give the same bytes for the same repository name. The page is not part of the index contract, and `group` writes none.
+React, Vite and `design` are build-time dependencies only.
 
 **Views and the hosted job are ecosystem code.** `views` depends on `core` only (no Next.js, no React) and holds
 the adapters and route logic that used to live in `web`; each route handler now parses its request and calls a

@@ -81,9 +81,16 @@ npm run group -- fixtures/sample-java-project
 ```
 
 The output lands in `fixtures/sample-java-project/.repohive/`: `graph.json`, then `index/`. `npm run group -- --help`
-lists the tuning options. Both scripts run the `repohive` command line, which also has `index` to do the two stages in
-one call; [`packages/cli/README.md`](packages/cli/README.md) documents it. The viewer is a Next.js app in
-`packages/web`; its README covers running it locally.
+lists the tuning options. Both scripts run the `repohive` command line, which also does both stages in one call and
+writes a viewer you can open from disk, with no server:
+
+```bash
+node packages/cli/dist/cli.js index fixtures/sample-java-project
+node packages/cli/dist/cli.js view fixtures/sample-java-project
+```
+
+That page is `.repohive/view/index.html`, and it holds the Map. [`packages/cli/README.md`](packages/cli/README.md)
+documents the commands. The full viewer is a Next.js app in `packages/web`; its README covers running it locally.
 
 ## Repository
 
@@ -91,7 +98,7 @@ one call; [`packages/cli/README.md`](packages/cli/README.md) documents it. The v
 |------|------------------|
 | `packages/parser` | Java sources to `graph.json` |
 | `packages/core` | Scoring, the keep or rebuild decision, the index |
-| `packages/cli` | The `repohive` command line: `index`, `parse`, `group` |
+| `packages/cli` | The `repohive` command line: `index`, `parse`, `group`, `view` |
 | `packages/views` | Builds each view from an index |
 | `packages/design` | Tokens, components and screens |
 | `packages/web` | The app that hosts the viewer |
