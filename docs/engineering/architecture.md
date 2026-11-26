@@ -109,6 +109,7 @@ packages/
   design/       tokens, components, screens, canvases and the contract every screen receives (ecosystem)
   web/          Next.js 15 app: the host for the design package; pages only (ecosystem)
   server/       plain Node process: the HTTP API (accounts, quota, intake, jobs) and the background worker (ecosystem)
+  mcp/          local read-only MCP server over one index/, stdio only; depends on `core` and `shared` (ecosystem)
 ```
 
 `shared` is the leaf dependency. `parser` and `core` depend only on `shared`; `engine` depends on

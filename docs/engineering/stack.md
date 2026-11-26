@@ -73,6 +73,28 @@ Tests: **Vitest** (`^4.1.5`) with Testing Library. In `web` it runs two projects
 The root still lists `shadcn ^4.12.0` in `devDependencies`, but its `components.json` is gone and nothing imports it, so
 it is a leftover to drop.
 
+## MCP server dependencies
+
+In `packages/mcp` (the read-only MCP server, an ecosystem package). Both exact, both MIT (compatible with
+AGPL-3.0-or-later):
+
+| Package | Version | Role |
+|---------|---------|------|
+| `@modelcontextprotocol/sdk` | `1.30.0` | MCP server framework and stdio transport; converts tool input schemas to JSON Schema for `tools/list` |
+| `zod` | `3.25.76` | tool input validation at the MCP boundary |
+
+`zod` is pinned to the exact version the workspace already resolves for the SDK, so npm dedupes to a **single**
+instance. Two zod copies do not interop at the type level: the SDK accepts `^3.25 || ^4.0` at runtime, but a second
+copy of zod 4 in the tree failed to satisfy the SDK's schema types. When bumping the SDK, re-check which zod it
+resolves and move this pin with it.
+
+The SDK was already in the lockfile as a transitive dev dependency of the root `shadcn` package. The direct dependency
+upgraded that shared entry in range (1.29.0 to 1.30.0) and made it a production dependency.
+
+The package also depends on `@repohive/core` and `@repohive/shared`, and on `@repohive/engine` as a dev dependency
+only, to build the index its tests read. The root `build` script does not build it:
+`npm run build --workspace @repohive/mcp` does, and its `test` script builds what it needs first.
+
 ## Tool choices with history
 
 **Next.js stays for `packages/web`.** The UI lives in `packages/design`, which imports nothing from `next/*`, so the
