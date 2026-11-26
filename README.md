@@ -75,12 +75,15 @@ Needs Node 24.
 ```bash
 npm ci
 npm run build
+npm run build:cli
 npm run parse -- fixtures/sample-java-project
 npm run group -- fixtures/sample-java-project
 ```
 
-`npm run group -- --help` lists the tuning options. The viewer is a Next.js app in `packages/web`; its README covers
-running it locally.
+The output lands in `fixtures/sample-java-project/.repohive/`: `graph.json`, then `index/`. `npm run group -- --help`
+lists the tuning options. Both scripts run the `repohive` command line, which also has `index` to do the two stages in
+one call; [`packages/cli/README.md`](packages/cli/README.md) documents it. The viewer is a Next.js app in
+`packages/web`; its README covers running it locally.
 
 ## Repository
 
@@ -88,6 +91,7 @@ running it locally.
 |------|------------------|
 | `packages/parser` | Java sources to `graph.json` |
 | `packages/core` | Scoring, the keep or rebuild decision, the index |
+| `packages/cli` | The `repohive` command line: `index`, `parse`, `group` |
 | `packages/views` | Builds each view from an index |
 | `packages/design` | Tokens, components and screens |
 | `packages/web` | The app that hosts the viewer |

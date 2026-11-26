@@ -175,9 +175,11 @@ Run from the repo root.
 |---------|--------|
 | `npm run build` | `tsc -b packages/parser packages/core packages/engine packages/views packages/indexer`, then `node packages/views/scripts/write-views-version.mjs` (writes `packages/views/dist/views-version.json`) |
 | `npm run typecheck` | **identical to `build`**, see below |
+| `npm run build:cli` | `npm run build --workspace repohive`: `tsc -b` in `packages/cli`, which also builds `shared`, `parser`, `core` and `engine` through project references. The root `build` leaves the CLI out |
 | `npm test` | `npm run test --workspaces --if-present` |
-| `npm run parse -- <dir>` | parse a Java tree → `graph.json` |
-| `npm run group -- <args>` | group `graph.json` → `index/` |
+| `npm test --workspace repohive` | the CLI suite; builds first |
+| `npm run parse -- <dir>` | `repohive parse`: Java tree → `<dir>/.repohive/graph.json` (needs `build:cli`) |
+| `npm run group -- <graph.json \| dir>` | `repohive group`: graph → `index/` beside the graph file (needs `build:cli`) |
 | `npm run demo:group-determinism` | repeated-run SHA-256 comparison |
 | `npm run demo:baselines` | baseline comparison output |
 | `npm run dev --workspace @repohive/web` | viewer on port 3000 (long-running; start it yourself) |
@@ -190,7 +192,8 @@ different names: `typecheck` (`tsc --noEmit`) in `shared`, `parser`, and `core`,
 ### The engine test script runs an explicit launcher
 
 The test script in both `packages/core` and `packages/parser` is
-`node ../../scripts/run-node-tests.mjs`. The launcher (repo root, dependency-free) enumerates
+`node ../../scripts/run-node-tests.mjs` (`packages/cli` runs `tsc -b` first, then the same launcher). The
+launcher (repo root, dependency-free) enumerates
 `dist/*.test.js` via `readdirSync`, sorts the list, and spawns `node --test <files...>`; it **exits 1
 with a clear message when zero test files are found**, so a vacuous green run is impossible and an
 unbuilt `dist/` fails loudly. Because the file list is passed explicitly, it behaves the same on
@@ -207,9 +210,11 @@ every platform. Do not switch the script back to either historical form.
 `docs/engineering/verification.md` carries the expected counts, the known-failure list, and the
 measured-versus-reasoned status per Node version.
 
-`npm run parse` resolves relative paths against `INIT_CWD` (`packages/parser/src/parse-cli.ts:59`),
-because npm's `--workspace` indirection changes the working directory. It is a convenience wrapper
-around the parser's CLI entry point, not the packaged CLI, which does not exist.
+`npm run parse` and `npm run group` run `node packages/cli/dist/cli.js <command>`, the packaged CLI from the
+workspace build. The CLI resolves relative paths against the process working directory and never reads
+`INIT_CWD`; npm runs a root script from the repository root, so type paths relative to the root. The core demo
+scripts are separate: they still resolve against `INIT_CWD`, and read `<dir>/graph.json` (see Gate 3 in
+`verification.md`).
 
 ## Storage
 

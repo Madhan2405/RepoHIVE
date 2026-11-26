@@ -33,6 +33,8 @@ npm run build
 Runs `tsc -b packages/parser packages/core packages/engine packages/views packages/indexer`, then `node packages/views/scripts/write-views-version.mjs`. Must be clean. No new type errors, no suppressed
 diagnostics.
 
+It does not build the CLI (`packages/cli`). For a change there, also run `npm run build:cli`.
+
 Note that the root `npm run typecheck` is **byte-identical to `build`** and emits `dist/`. It is not a
 no-emit check. The per-package no-emit checks are `typecheck` in `shared`, `parser`, and `core`, but
 `type-check` in `web`. No root script runs it.
@@ -69,7 +71,10 @@ Node version's `--test` path semantics. Flags forward in `--flag=value` form, fo
 `npm test -- --test-name-pattern=x`.
 
 This requires a built `dist/`, so Gate 1 comes first; a missing or empty `dist/` fails loudly rather
-than passing vacuously.
+than passing vacuously. `packages/cli` is the exception: its script runs `tsc -b` before the launcher, because the
+root build leaves it out. `tsc` never deletes the output of a removed source file, and the launcher runs every
+`dist/*.test.js` it finds. After removing a test file, delete the package's `dist/` **and** its
+`tsconfig.tsbuildinfo`, then build: with the build info left in place `tsc -b` exits 0 and emits nothing.
 
 History, kept because the trap cost real time: the script used to be `node --test dist/*.test.js`,
 which had **no correct form across Node versions**:
@@ -125,6 +130,10 @@ removed: `@repohive/design` 492 / 492 in 41 files (`tsc --noEmit`, then Vitest; 
 `@repohive/web` 209 passed and 2 skipped in 30 files (it includes the end-to-end script, "e2e: all passed"),
 and `npm run type-check --workspace @repohive/web` exit 0. `next build` was not re-run in that session.
 
+Measured 2026-11-26, Linux arm64, Node v24.22.0, after the `group` and `parse` wrappers moved into `packages/cli`:
+`parser` 244 / 244, `core` 164 / 164 (the 12 tests of the `group` command are now in the CLI), `engine` 77 / 77,
+`repohive` (the CLI) 58 / 58.
+
 ### Gates for the design package
 
 - **`npm test --workspace @repohive/design`** runs `tsc --noEmit` (which checks the type tests that pin the contract to
@@ -160,6 +169,16 @@ npm run demo:group-determinism
 ```
 
 Output digests must be byte-identical across repeated runs and across shuffled-input runs.
+
+The demo reads `fixtures/sample-java-project/graph.json`, which is git-ignored, so on a fresh clone write it first:
+
+```
+npm run build:cli
+npm run parse -- fixtures/sample-java-project --out fixtures/sample-java-project
+```
+
+Without `--out` the graph goes to `.repohive/graph.json`, which the demo does not read. `demo:baselines` reads the
+same file.
 
 Recorded digests for `fixtures/sample-java-project`, whose sources are tracked in this repository
 (its generated `graph.json` and `index/` are git-ignored):

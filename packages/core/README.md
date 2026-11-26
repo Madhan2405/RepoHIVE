@@ -25,7 +25,7 @@ auditable, and reproducible.
 ## Commands (from the repo root)
 
 ```
-npm run group -- <graph.json | project-dir> [outDir]   # temporary demo wrapper
+npm run group -- <graph.json | project-dir> [outDir]   # `repohive group`; run `npm run build:cli` first
 npm run demo:group-determinism                          # N identical SHA-256 runs
 npm run demo:baselines                                  # always-preserve vs always-reconstruct vs adaptive
 npm test --workspace @repohive/core                     # property + unit tests (build first)

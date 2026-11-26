@@ -26,8 +26,8 @@ assessment → adaptive preserve-vs-reconstruct construction → hierarchy assem
 `index/` contents: `repository.json`, `hierarchy.json`, `nodes.json`, `edges.json`, `metadata.json`.
 The list is enforced in `packages/core/src/index-serializer.ts`; the layout is below.
 
-`graph.json` and `index/` are **git-ignored generated artifacts**. Reverting code does not restore the
-artifacts that matched it; re-run the pipeline.
+`graph.json`, `index/` and the CLI's `.repohive/` (which holds both) are **git-ignored generated artifacts**.
+Reverting code does not restore the artifacts that matched it; re-run the pipeline.
 
 ## The index format
 
@@ -104,6 +104,7 @@ packages/
   parser/       Tree-Sitter Java → graph.json
   core/         grouping algorithm + blast radius
   engine/       parse then group in one call (`indexProject`), progress, snapshot-id inputs
+  cli/          the `repohive` command line: `index`, `parse`, `group` (ecosystem)
   views/        the viewer's response bodies as pure functions of a parsed index (ecosystem)
   indexer/      the hosted indexing job: pre-check, tarball fetch, run, views, publish (ecosystem)
   design/       tokens, components, screens, canvases and the contract every screen receives (ecosystem)
@@ -112,14 +113,19 @@ packages/
 ```
 
 `shared` is the leaf dependency. `parser` and `core` depend only on `shared`; `engine` depends on
-those three. Nothing in `shared`, `parser`, `core` or `engine` may import from `web`, `views`, `indexer`
-or any later ecosystem package (a CLI, an MCP server), and none holds AWS, network or compression code
+those three, and `cli` depends on all four. Nothing in `shared`, `parser`, `core` or `engine` may import from `web`,
+`views`, `indexer`, `cli` or any later ecosystem package (an MCP server), and none holds AWS, network or compression code
 (`engine/src/boundary.test.ts` scans for it).
 
 **Orchestration lives in `engine`.** `indexProject` runs `parseProject` then `groupGraphToIndexAsync`, writes
 both artifacts under one output root, and returns the grouping output in memory. The parser and core still
 do not import each other. `engineVersion` and `configDigest(options)` are what a snapshot id is built from.
-The root `parse` and `group` npm scripts remain for running one stage alone.
+`repohive parse` and `repohive group` run one stage alone; the root `parse` and `group` npm scripts run them.
+
+**The CLI holds no pipeline logic.** `packages/cli` (npm name `repohive`) is argument handling, prose and `--json`
+documents over `indexProject`, `parseProject` and `groupGraphToIndex`. The engine packages have no command-line
+entry of their own besides the demo scripts. The root `build` does not include the CLI, because the indexer image runs
+the root `build` without the CLI's sources; build it with `npm run build:cli`.
 
 **Views and the hosted job are ecosystem code.** `views` depends on `core` only (no Next.js, no React) and holds
 the adapters and route logic that used to live in `web`; each route handler now parses its request and calls a
@@ -206,7 +212,7 @@ relying on them.
 ## Engine / ecosystem boundary
 
 - **Engine:** `parser`, `core`, `shared` are the parse/group/blast-radius logic.
-- **Ecosystem:** `web`, `views`, `indexer`, and any future CLI, MCP server or editor extension.
+- **Ecosystem:** `web`, `views`, `indexer`, `cli`, and any future MCP server or editor extension.
 
 Ecosystem code may depend on engine code. **Engine code may never depend on ecosystem code.** Every
 change belongs clearly on one side of this line.
@@ -233,7 +239,7 @@ README.md
 
 Deliberately absent from the public repository, all git-ignored: `context/` (project state, decision
 history, and registers; see below), `tooling/`, `archive/`, `node_modules/`, `dist/`,
-`graph.json`, and `index/`.
+`graph.json`, `index/`, and `.repohive/`.
 
 `context/` is a private mount, not part of this repository:
 
