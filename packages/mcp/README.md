@@ -428,6 +428,9 @@ runs the engine (`indexProject`) over `fixtures/sample-java-project` and writes 
 `packages/mcp/.fixture/`. It rebuilds on every run. The pipeline is deterministic, so the fixture is
 identical wherever it is generated.
 
+The built server is also run as a child process: driven over stdio by the SDK's own client (with a check
+that stdout carried protocol messages only), and by command line for `--help`, `--version` and usage errors.
+
 ```
 npm test --workspace @repohive/mcp        # builds, rebuilds the fixture, runs every test file
 ```
