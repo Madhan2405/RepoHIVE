@@ -58,6 +58,15 @@ function tree(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: "utf8" }).sort();
 }
 
+function repohiveWithPath(cwd: string, argv: readonly string[], path: string): Run {
+  const child = spawnSync(process.execPath, [binPath, ...argv], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, PATH: path },
+  });
+  return { status: child.status, stdout: child.stdout, stderr: child.stderr };
+}
+
 /** Stdout must be one JSON document and nothing else. */
 function document(run: Run): Record<string, unknown> {
   assert.equal(run.stderr, "", "a --json run writes nothing to stderr");
@@ -92,7 +101,13 @@ test("every command line that cannot become a request exits 2 and writes nothing
       [],
       ["describe", "app"],
       ["--bogus"],
-      ["view", "app"],
+      ["view", "app", "--bogus"],
+      ["view", "app", "--out"],
+      ["view", "app", "--out", ""],
+      ["view", "app", "two"],
+      ["view", "app", "--port", "3000"],
+      ["view", "missing"],
+      ["view", "missing", "--out", "out"],
     ];
     for (const command of ["index", "parse", "group"]) {
       refused.push(
@@ -160,6 +175,7 @@ test("a stage that fails exits 1 with one document and nothing on stderr", () =>
       [["parse", "empty"], "parse"],
       [["group", "broken.json"], "group"],
       [["index", "app", "--squash-k", "0"], "group"],
+      [["view", "empty", "--no-open"], "view"],
     ] as const) {
       const run = repohive(work.dir, [...argv, "--json"]);
       assert.equal(run.status, 1, argv.join(" "));
@@ -180,3 +196,43 @@ test("a stage that fails exits 1 with one document and nothing on stderr", () =>
     work.cleanup();
   }
 });
+
+/**
+ * The default opener, as the binary wires it. `PATH` holds only a stand-in
+ * `xdg-open` (or nothing), so no browser can start.
+ */
+test(
+  "view hands the page to xdg-open, and survives not finding one",
+  { skip: process.platform !== "linux" && "the stand-in opener is xdg-open" },
+  () => {
+    const work = workspace();
+    try {
+      assert.equal(repohive(work.dir, ["index", "app"]).status, 0);
+      const viewPath = join(work.dir, "app", ".repohive", "view", "index.html");
+
+      const bin = join(work.dir, "bin");
+      mkdirSync(bin);
+      const seen = join(work.dir, "opened.txt");
+      writeFileSync(
+        join(bin, "xdg-open"),
+        `#!${process.execPath}\n` +
+          `require("node:fs").writeFileSync(${JSON.stringify(seen)}, process.argv[2]);\n` +
+          `console.log("noise from the opener");\n`,
+        { mode: 0o755 },
+      );
+
+      const opened = repohiveWithPath(work.dir, ["view", "app", "--json"], bin);
+      assert.equal(opened.status, 0, opened.stdout);
+      assert.equal((document(opened)["result"] as Record<string, unknown>)["opened"], true);
+      assert.equal(readFileSync(seen, "utf8"), viewPath);
+
+      rmSync(join(bin, "xdg-open"));
+      const absent = repohiveWithPath(work.dir, ["view", "app"], bin);
+      assert.equal(absent.status, 0, absent.stderr);
+      assert.match(absent.stdout, /opened +: no/);
+      assert.match(absent.stderr, /^view: could not open a browser \(xdg-open was not found\); [^\n]*\n$/);
+    } finally {
+      work.cleanup();
+    }
+  },
+);

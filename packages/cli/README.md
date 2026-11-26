@@ -31,8 +31,8 @@ repohive parse <dir> [--out <dir>] [--include-generated] [--exclude a,b] [--json
 repohive group <graph.json | dir> [outDir | --out <dir>] [--json] [<grouping flags>]
     stage 2 alone. -> the five-file index/
 
-repohive view
-    not in this release
+repohive view [dir] [--out <dir>] [--no-open] [--json]
+    (re)write the viewer page from an existing index and open it
 
 repohive --version | --help
 repohive <command> --help
@@ -59,10 +59,19 @@ right shape for when skipping does land.
 
 ### `view`
 
-Dispatch recognizes `view` and exits 2 with "ships in a later release". It is not omitted, because
-answering `unknown command: view` would suggest the name is undecided and send someone hunting for
-a different spelling of a command that is simply not here yet. The name is final; only the viewer is
-still to come.
+`view` rewrites the page from an index already on disk, then opens it. It parses and groups nothing.
+
+- `[dir]` defaults to `.`. The index is the first of `<dir>/.repohive/index`, `<dir>/index` and `<dir>` itself that
+  holds `hierarchy.json`. A directory with none exits `1` and says to run `repohive index <dir>` first.
+- The page goes to `view/index.html` beside the index directory, or, with `--out <dir>`, to `<dir>/index.html`.
+- It is opened with `xdg-open`, `open` on macOS, or `cmd /c start` on Windows, unless `--no-open` is given. A browser
+  that cannot be opened is not a failure: the exit code is `0`, prose prints one line to stderr, and the JSON result
+  has `opened: false` and an `openError`. An opener still running after two seconds is taken to have opened the page.
+- The repository is named after the directory that holds `.repohive/`. Without a `.repohive`, as in the output of
+  `index --out <dir>`, it is named after the directory holding `index/`, so that page's name can differ from the one
+  `index` wrote, which used the project directory's.
+
+There is no server and no `--port`: the page is a file.
 
 ## Output layout
 
@@ -77,7 +86,7 @@ still to come.
 `--out <dir>` always names **the directory this command writes into**. For `index` that is the
 output root, which gains `graph.json` and the `index/` and `view/` subdirectories. For `parse` it is where
 `graph.json` lands. For `group` it is the directory that receives the five index files, so a sweep
-can put each run somewhere of its own.
+can put each run somewhere of its own. For `view` it is the directory that receives `index.html`.
 
 Defaults: `index` and `parse` write to `<dir>/.repohive`. `group` writes to a sibling `index/` of
 the graph file it read, so grouping `.repohive/graph.json` writes `.repohive/index/` without being
@@ -118,8 +127,7 @@ left by an earlier run is not removed.
 | `2` | usage error: the command line could not be turned into a request |
 
 `2` covers an unknown command, an unknown option, a missing or empty option value, an extra
-positional, a path argument that does not exist, and a command not in this release. The test is whether anything
-was attempted. A path that exists but cannot be parsed is `1`, carrying the parser's own error; a
+positional, and a path argument that does not exist. The test is whether anything was attempted. A path that exists but cannot be parsed is `1`, carrying the parser's own error; a
 path that does not exist at all is `2`, in every command, and nothing is written or created.
 
 ## Streams
@@ -222,6 +230,23 @@ something to report: `crossScopeAmbiguities` and `excludedDirectoryCount`.
 `hierarchyNodeCount` counts nodes in the built hierarchy, not nodes in the input graph. It is
 deliberately not called `nodeCount`, which means the graph count everywhere else.
 
+### `view` success
+
+```json
+{
+  "schemaVersion": 1,
+  "command": "view",
+  "ok": true,
+  "result": {
+    "viewPath": "/abs/project/.repohive/view/index.html",
+    "indexDirectory": "/abs/project/.repohive/index",
+    "opened": true
+  }
+}
+```
+
+`opened` is `false` under `--no-open`, and also when opening failed, in which case `openError` says why.
+
 ### Failure
 
 ```json
@@ -249,6 +274,8 @@ From `index`, a `view` failure means the index itself is complete. Its codes:
 
 | `error.code` | Extra | Meaning |
 |--------------|-------|---------|
+| `NO_INDEX` | `path` | `view` found no index in the directory |
+| the core's `GroupingError` codes | theirs | `view` could not read the index, for example `MISSING_FILES` or `UNSUPPORTED_FORMAT_VERSION` |
 | `VIEWER_TEMPLATE_UNUSABLE` | `detail` | the installed package lacks its viewer template |
 | `VIEW_UNWRITABLE` | `path`, `detail` | the page could not be written |
 | `INTERNAL_ERROR` | `detail` | an unexpected failure while making the page |

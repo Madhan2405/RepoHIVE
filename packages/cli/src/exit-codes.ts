@@ -9,10 +9,10 @@
  * | 2 | usage error: the command line could not be turned into a request |
  *
  * Code 2 covers an unknown command, an unknown option, a missing option value,
- * an extra positional, a path argument that does not exist, and a command that
- * is not in this release. Nothing is written or created on a 2. The test is
- * whether anything was attempted: if a stage ran and reported a structured
- * error, that is 1, even when the cause is a bad input file.
+ * an extra positional, and a path argument that does not exist. Nothing is
+ * written or created on a 2. The test is whether anything was attempted: if a
+ * stage ran and reported a structured error, that is 1, even when the cause is
+ * a bad input file.
  */
 
 /** Success. */

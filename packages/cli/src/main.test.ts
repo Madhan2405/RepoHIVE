@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { main, readVersion, runCommand, VIEW_DEFERRED_MESSAGE } from "./main.js";
+import { main, readVersion, runCommand } from "./main.js";
 
 /** Collect CLI output instead of writing to the console. */
 export function captureIo(): {
@@ -35,13 +35,15 @@ test("--version prints the version from the package manifest", async () => {
   assert.match(out[0]!, /^\d+\.\d+\.\d+/);
 });
 
-test("--help prints usage, names view as unshipped, and exits zero", async () => {
+test("--help prints usage, lists the four commands, and exits zero", async () => {
   for (const flag of ["--help", "-h"]) {
     const { io, out, errs } = captureIo();
     assert.equal(await main([flag], io), 0, flag);
     const text = out.join("\n");
     assert.ok(text.includes("usage: repohive <command>"), text);
-    assert.ok(text.includes("not in this release"), text);
+    for (const command of ["index", "parse", "group", "view"]) {
+      assert.match(text, new RegExp(`^  ${command} `, "m"), text);
+    }
     assert.equal(errs.length, 0, "help is a result, so it goes to stdout");
   }
 });
@@ -75,6 +77,7 @@ test("--help and --version print prose even under --json, in either order", asyn
     ["index", "--json", "--help"],
     ["parse", "--json", "--help"],
     ["group", "--json", "--help"],
+    ["view", "--json", "--help"],
   ]) {
     const { io, out, errs } = captureIo();
     assert.equal(await main(argv, io), 0, argv.join(" "));
@@ -108,18 +111,6 @@ test("a command that throws still honours the stream contract and exits 1", asyn
   assert.ok(prose.errs[0]?.includes("boom"));
 });
 
-test("view is recognized and reported as unshipped, not as unknown", async () => {
-  const { io, errs } = captureIo();
-  assert.equal(await main(["view"], io), 2);
-  // The reported message, not the usage text that follows it (which lists
-  // "unknown command" among the causes of exit 2).
-  assert.ok(errs[0]?.includes(VIEW_DEFERRED_MESSAGE), errs.join("\n"));
-  assert.ok(
-    !errs[0]?.includes("unknown command"),
-    "the name is decided, only the feature is deferred",
-  );
-});
-
 test("--json turns a usage error into one document on stdout and nothing on stderr", async () => {
   const { io, out, errs } = captureIo();
   assert.equal(await main(["--json", "--bogus"], io), 2);
@@ -134,7 +125,7 @@ test("--json turns a usage error into one document on stdout and nothing on stde
 
 test("a usage failure names the command when one was recognized", async () => {
   const { io, out } = captureIo();
-  assert.equal(await main(["view", "--json"], io), 2);
+  assert.equal(await main(["view", "--bogus", "--json"], io), 2);
   const document = soleJsonDocument(out);
   assert.equal(document["command"], "view");
   assert.equal(document["stage"], "usage");

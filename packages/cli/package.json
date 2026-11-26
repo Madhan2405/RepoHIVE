@@ -2,7 +2,7 @@
   "name": "repohive",
   "version": "0.0.0",
   "private": true,
-  "description": "RepoHIVE command line interface - index, parse and group a Java project into .repohive/.",
+  "description": "RepoHIVE command line interface - index a Java project into .repohive/ and open its hierarchy viewer.",
   "type": "module",
   "bin": {
     "repohive": "./dist/cli.js"

@@ -25,6 +25,7 @@ import {
 } from "./json.js";
 import { PARSE_SUMMARY, main as runParse } from "./parse.js";
 import { readVersion } from "./version.js";
+import { VIEW_SUMMARY, main as runView } from "./view-command.js";
 
 export { readVersion };
 
@@ -36,29 +37,16 @@ export interface CliCommand {
   run(argv: readonly string[], io: CliIo): Promise<number> | number;
 }
 
-/**
- * The shipped commands, in the order the usage text lists them.
- *
- * `view` is deliberately absent: it is a decided, final command name whose
- * implementation is Stage 2. Dispatch recognizes it anyway (see
- * {@link VIEW_DEFERRED_MESSAGE}) because answering "unknown command: view"
- * would wrongly suggest the name is undecided, and would send someone looking
- * for a different spelling of a command that is simply not here yet.
- */
+/** The commands, in the order the usage text lists them. */
 const COMMANDS: readonly CliCommand[] = [
   { name: "index", summary: INDEX_SUMMARY, run: runIndex },
   { name: "parse", summary: PARSE_SUMMARY, run: runParse },
   { name: "group", summary: GROUP_SUMMARY, run: runGroup },
+  { name: "view", summary: VIEW_SUMMARY, run: runView },
 ];
 
-/** What `repohive view` says until the viewer ships. */
-export const VIEW_DEFERRED_MESSAGE =
-  "the view command ships in a later release; `repohive index <dir> --json` is the Stage 1 surface";
-
 function commandList(): string {
-  const entries = COMMANDS.map((command) => `  ${command.name.padEnd(15)} ${command.summary}`);
-  entries.push(`  ${"view".padEnd(15)} not in this release`);
-  return entries.join("\n");
+  return COMMANDS.map((command) => `  ${command.name.padEnd(15)} ${command.summary}`).join("\n");
 }
 
 function usage(): string {
@@ -144,10 +132,6 @@ export async function main(argv: readonly string[], io: CliIo = consoleIo): Prom
   if (token === undefined) {
     return usageError(io, argv, null, "a command is required");
   }
-  if (token === "view") {
-    return usageError(io, argv, "view", VIEW_DEFERRED_MESSAGE);
-  }
-
   const command = COMMANDS.find((candidate) => candidate.name === token);
   if (command !== undefined) {
     return await runCommand(command, argv.slice(1), io);
