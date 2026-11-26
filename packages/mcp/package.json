@@ -7,7 +7,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "repohive-mcp": "./dist/server.js"
+    "repohive-mcp": "dist/server.js"
   },
   "exports": {
     ".": {
@@ -28,6 +28,7 @@
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",
     "test": "tsc -b && node ./dist/make-fixture.js && node ../../scripts/run-node-tests.mjs",
+    "prepublishOnly": "tsc -b",
     "start": "node ./dist/server.js"
   },
   "dependencies": {
