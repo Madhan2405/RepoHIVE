@@ -10,7 +10,33 @@ This is an ecosystem package: it imports `@repohive/core` (whose `parseIndex` is
 a valid index) and `@repohive/shared`. Engine packages never import from it. It spawns no subprocess and
 does not depend on the CLI.
 
-**v1 is read-only.** The server reads an index the user already produced. It indexes nothing.
+## What it is, and what it is not
+
+- **It reads what the engine recorded.** It computes no cohesion, coupling, score, decision, confidence or
+  community. `blast_radius` runs the engine's own reachability analysis over the recorded edges, and
+  summaries count recorded values.
+- **Its distinctive tool is [`region_decisions`](#6-region_decisions):** for every region, the recorded
+  choice to preserve the package boundary or to reconstruct it by community detection, the scores behind
+  the choice, and whether the region was measured at all. The other five tools are navigation:
+  orientation, one level at a time, search, one node's edges, and change impact.
+- **It does not index.** No tool parses or groups source. You produce the index, then point the server at
+  it.
+- **It is local and read-only.** One process serves one index over stdio.
+
+## Install
+
+Node 24 or later, for whatever `node` your MCP client runs.
+
+Once `@repohive/mcp` is on npm, `npx -y @repohive/mcp` runs it with nothing to install first.
+
+Until then, build it from a checkout of the RepoHIVE repository:
+
+```
+npm ci
+npm run build --workspace @repohive/mcp
+```
+
+The server is then `node /absolute/path/to/repohive/packages/mcp/dist/server.js`.
 
 ## Produce an index
 
@@ -33,6 +59,120 @@ The server reads **format version 1**, the compact format the current engine wri
 for any other format: an index from an older build fails to load with `UNSUPPORTED_FORMAT_VERSION`.
 Re-run the pipeline to rebuild it.
 
+## Client setup
+
+In the examples, `/absolute/path/to/repohive` is your checkout of this repository and
+`/absolute/path/to/your-project` is the Java project you indexed. `--index` takes that project directory
+or its index directory. Every client starts the same stdio server; only the file that says how differs.
+
+### Claude Code
+
+Pick one command and run it in your Java project's directory. The default scope, `local`, is private to
+you and applies to that project only. Everything after `--` is the command Claude Code runs.
+
+```bash
+# From npm (after the package is published)
+claude mcp add repohive -- npx -y @repohive/mcp
+claude mcp add repohive -- npx -y @repohive/mcp --index /absolute/path/to/your-project
+
+# From a built checkout (before publishing)
+claude mcp add repohive -- node /absolute/path/to/repohive/packages/mcp/dist/server.js
+claude mcp add repohive -- node /absolute/path/to/repohive/packages/mcp/dist/server.js --index /absolute/path/to/your-project
+```
+
+Without `--index` the server looks in the directory Claude Code starts it in. If its tools report a
+missing index, add `--index`.
+
+To share the entry with everyone who clones the project, add `--scope project` before the name
+(`claude mcp add --scope project repohive -- npx -y @repohive/mcp`), or write `.mcp.json` in the project
+root yourself. Claude Code asks you to approve a project's servers before it uses them.
+
+```json
+{
+  "mcpServers": {
+    "repohive": {
+      "command": "npx",
+      "args": ["-y", "@repohive/mcp"]
+    }
+  }
+}
+```
+
+The same file for a built checkout, with an explicit index. Drop the last two arguments to let the server
+look in its working directory. Absolute paths are specific to your machine, so think before committing
+them.
+
+```json
+{
+  "mcpServers": {
+    "repohive": {
+      "command": "node",
+      "args": [
+        "/absolute/path/to/repohive/packages/mcp/dist/server.js",
+        "--index",
+        "/absolute/path/to/your-project"
+      ]
+    }
+  }
+}
+```
+
+### Claude Desktop
+
+Claude Desktop does not start servers in a project directory, so **`--index` is required here**. Add the
+entry to `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`, Windows:
+`%APPDATA%\Claude\`), then restart Claude Desktop.
+
+```json
+{
+  "mcpServers": {
+    "repohive": {
+      "command": "npx",
+      "args": ["-y", "@repohive/mcp", "--index", "/absolute/path/to/your-project"]
+    }
+  }
+}
+```
+
+Before publishing, use `"command": "node"` and
+`"args": ["/absolute/path/to/repohive/packages/mcp/dist/server.js", "--index", "/absolute/path/to/your-project"]`.
+If Claude Desktop cannot find `node` or `npx`, give the absolute path to it as the `command`.
+
+### Cursor
+
+Put `.cursor/mcp.json` in the project. Cursor replaces `${workspaceFolder}` with the folder that holds
+that file. Index the project before Cursor starts the server (see [Launch](#launch)).
+
+```json
+{
+  "mcpServers": {
+    "repohive": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@repohive/mcp", "--index", "${workspaceFolder}"]
+    }
+  }
+}
+```
+
+Before publishing, use `"command": "node"` and
+`"args": ["/absolute/path/to/repohive/packages/mcp/dist/server.js", "--index", "${workspaceFolder}"]`.
+
+### Any other MCP client
+
+A stdio server entry is a command, its arguments and optionally an environment. Name the index with
+`--index` or with `REPOHIVE_INDEX`; many clients wrap entries in an `mcpServers` object as above.
+
+```json
+{
+  "command": "node",
+  "args": ["/absolute/path/to/repohive/packages/mcp/dist/server.js"],
+  "env": { "REPOHIVE_INDEX": "/absolute/path/to/your-project" }
+}
+```
+
+After publishing, the same entry is `"command": "npx"` with `"args": ["-y", "@repohive/mcp"]`.
+
 ## Launch
 
 The server speaks MCP over stdio and serves exactly **one** index directory, fixed at launch:
@@ -44,8 +184,7 @@ node packages/mcp/dist/server.js /abs/path
 REPOHIVE_INDEX=/abs/path node packages/mcp/dist/server.js
 ```
 
-Build first (`npm run build --workspace @repohive/mcp` from the repository root). Node 24 or later. An
-index directory is the five-file set produced by the group stage: `repository.json`, `hierarchy.json`,
+An index directory is the five-file set produced by the group stage: `repository.json`, `hierarchy.json`,
 `nodes.json`, `edges.json`, `metadata.json`.
 
 A path argument wins over `REPOHIVE_INDEX`, and with neither the server uses its working directory. The
@@ -64,26 +203,6 @@ When neither matches at startup:
   written;
 - a path you gave is kept as given and read as an index directory. If it was a project that had never been
   indexed, restart the server after indexing it.
-
-Example MCP client configuration (Claude Code `.mcp.json`, same shape for other hosts):
-
-```json
-{
-  "mcpServers": {
-    "repohive": {
-      "command": "node",
-      "args": [
-        "/abs/path/to/repohive/packages/mcp/dist/server.js",
-        "--index",
-        "/abs/path/to/your-project/.repohive/index"
-      ]
-    }
-  }
-}
-```
-
-Relative paths resolve against the server process's working directory, which the host controls, so
-prefer absolute paths in configuration.
 
 **One index per server process, by design.** An agent host configures MCP servers per project, so the
 index is launch configuration, not a per-call argument. That keeps every tool call free of repeated path
