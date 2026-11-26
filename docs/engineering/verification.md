@@ -33,7 +33,9 @@ npm run build
 Runs `tsc -b packages/parser packages/core packages/engine packages/views packages/indexer`, then `node packages/views/scripts/write-views-version.mjs`. Must be clean. No new type errors, no suppressed
 diagnostics.
 
-It does not build the CLI (`packages/cli`). For a change there, also run `npm run build:cli`.
+It does not build the CLI (`packages/cli`). For a change there, also run `npm run build:cli`, and for its viewer page
+`npx tsc --noEmit -p packages/cli/viewer` after that. The CLI suite checks the page's size and what it loads, but not
+what it looks like: a change to the page needs the browser checks under Gate 2.
 
 Note that the root `npm run typecheck` is **byte-identical to `build`** and emits `dist/`. It is not a
 no-emit check. The per-package no-emit checks are `typecheck` in `shared`, `parser`, and `core`, but
@@ -132,7 +134,7 @@ and `npm run type-check --workspace @repohive/web` exit 0. `next build` was not 
 
 Measured 2026-11-26, Linux arm64, Node v24.22.0, after the `group` and `parse` wrappers moved into `packages/cli`:
 `parser` 244 / 244, `core` 164 / 164 (the 12 tests of the `group` command are now in the CLI), `engine` 77 / 77,
-`repohive` (the CLI) 58 / 58.
+`repohive` (the CLI) 58 / 58, and 70 / 70 after the viewer page and its tests were added.
 
 ### Gates for the design package
 

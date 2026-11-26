@@ -1,0 +1,102 @@
+/* The page around the Map: it fills the window, under one slim header. Values come from the design tokens. */
+
+html,
+body,
+#root,
+#root > .rh-root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--rh-bg);
+}
+
+.rhv-page {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* One row, with the crumbs taking what is left. Its height does not change with the zoom, so the map never moves. */
+.rhv-header {
+  flex: none;
+  display: grid;
+  grid-template-columns: fit-content(30%) minmax(0, 1fr) auto auto;
+  grid-template-areas: "name crumbs meta actions";
+  align-items: center;
+  column-gap: var(--rh-space-3);
+  min-height: var(--rh-header-height);
+  padding: var(--rh-space-1) var(--rh-space-3) var(--rh-space-1) var(--rh-space-4);
+  border-bottom: var(--rh-border) solid var(--rh-line);
+  background: var(--rh-surface);
+}
+
+.rh-root .rhv-name,
+.rh-root .rhv-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rh-root .rhv-name {
+  grid-area: name;
+  font-size: var(--rh-fs-body);
+  line-height: var(--rh-lh-body);
+  font-weight: var(--rh-weight-semibold);
+}
+
+.rhv-header .rh-crumbs {
+  grid-area: crumbs;
+  min-height: var(--rh-lh-body);
+}
+
+/* The way back to the whole map is never the crumb that gets cut short. */
+.rhv-header .rh-crumb:first-child {
+  flex: none;
+}
+
+.rh-root .rhv-meta {
+  grid-area: meta;
+}
+
+.rhv-header .rh-top-actions {
+  grid-area: actions;
+}
+
+/* A narrow window gives the crumbs and the counts a line each, under the name and the controls. */
+@media (max-width: 900px) {
+  .rhv-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name actions"
+      "crumbs crumbs"
+      "meta meta";
+  }
+
+  .rhv-header .rh-crumb:first-child .rh-crumb-sep {
+    display: none;
+  }
+}
+
+/* A long file name would otherwise widen the inspector's one column past the panel and push its figures out of sight. */
+.rh-root .rh-insp,
+.rh-root .rh-insp ul {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/*
+ * Where the inspector sits under the map, a percentage height is a share of a row that its own content sizes, which cuts
+ * the panel short and leaves a gap. A share of the window does not.
+ */
+@media (max-width: 900px) and (min-height: 481px) {
+  .rh-root .rh-insp {
+    max-height: 40dvh;
+  }
+}
+
+.rh-root .rhv-empty {
+  padding: var(--rh-space-6);
+}

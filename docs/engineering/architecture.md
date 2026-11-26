@@ -127,6 +127,10 @@ documents over `indexProject`, `parseProject` and `groupGraphToIndex`. The engin
 entry of their own besides the demo scripts. The root `build` does not include the CLI, because the indexer image runs
 the root `build` without the CLI's sources; build it with `npm run build:cli`.
 
+**The CLI carries the viewer as one built file.** `packages/cli/viewer/` mounts the design package's `MapScreen` behind
+an offline host (inert links, a client that rejects) and Vite inlines it into `dist/viewer/template.html`, which the
+CLI fills with a repository's zoom map. React, Vite and `design` are build-time dependencies only.
+
 **Views and the hosted job are ecosystem code.** `views` depends on `core` only (no Next.js, no React) and holds
 the adapters and route logic that used to live in `web`; each route handler now parses its request and calls a
 `views` function. Its `buildSnapshotViews(groupingOutput, entry)` builds every response a snapshot publishes at

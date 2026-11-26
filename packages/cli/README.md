@@ -87,6 +87,19 @@ takes the output directory as a second argument; giving both that and `--out` is
 `index/` is the published contract that MCP, the hosted service and third-party tooling read. It
 stays separate and untouched.
 
+## The viewer page
+
+The package build turns `viewer/` into one file, `dist/viewer/template.html`: the Map of one repository, with a header
+naming it and a light or dark switch that follows the system until used. An installed CLI carries that file and needs
+no React, Vite or design package at run time. No command writes a filled page yet.
+
+- It is self-contained: it opens from disk and makes no network request.
+- No fonts are bundled or fetched, so text uses the system's fallback faces.
+- The data goes into its single `<script id="repohive-data" type="application/json">` element, with `<`, `>`, `&`,
+  U+2028 and U+2029 written as JSON escapes, so no repository string can close the element.
+- The tests hold it to 700 KB, no Three.js and no remote load, and check that it keeps the MIT notice of the React
+  code bundled into it.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -241,6 +254,7 @@ whoever wrote it. Internal seams are retrofittable behind defaults; these are no
 ```
 npm run build --workspace repohive
 npm test --workspace repohive
+npx tsc --noEmit -p packages/cli/viewer   # from the repository root, after a build
 ```
 
 The test script builds first, then runs every `dist/*.test.js` through
