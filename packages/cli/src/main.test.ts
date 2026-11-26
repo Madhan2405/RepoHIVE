@@ -71,6 +71,7 @@ test("--help and --version print prose even under --json, in either order", asyn
     ["--json", "--version"],
     ["--help", "--json"],
     ["--json", "-h"],
+    ["parse", "--json", "--help"],
     ["group", "--json", "--help"],
   ]) {
     const { io, out, errs } = captureIo();
