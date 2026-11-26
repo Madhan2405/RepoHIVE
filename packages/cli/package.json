@@ -10,6 +10,8 @@
   "files": [
     "dist",
     "!dist/**/*.test.*",
+    "!dist/**/*.d.ts",
+    "!dist/**/*.map",
     "README.md"
   ],
   "scripts": {
