@@ -101,7 +101,8 @@ print to stdout and exit without starting the server. An unknown flag exits with
 
 ## The tools
 
-Six tools. Every output is JSON in the result's text content. All id lists are canonically ordered
+Six tools, each annotated read-only, non-destructive, idempotent and closed-world. At initialisation the
+server also sends short `instructions` that tell the agent which tool to use when. Every output is JSON in the result's text content. All id lists are canonically ordered
 (ascending id), page/truncation cuts happen on that canonical order with explicit `truncated` flags and
 totals, and identical index input yields byte-identical output. On failure a tool returns `isError: true`
 with a message that names the problem and the tool to try instead (unknown ids point at `find_node`,
@@ -228,6 +229,9 @@ attributes, region provenance, the full joined decision for groups, and direct o
 in both directions. This is the surface's answer to "what does X depend on / who depends on X";
 `blast_radius` answers the transitive version, in the dependents direction only.
 
+**Which nodes have edges.** The parser records every dependency from a **file** to a **class** it uses.
+So a file has `dependencies`, a class has `dependents`, and a function has neither.
+
 Input:
 
 ```ts
@@ -276,6 +280,11 @@ Change-impact scoping before an edit: the engine's reverse-reachability analysis
 (`analyzeBlastRadius`). Given a node about to change, every node whose dependency path reaches it, plus
 the group nodes containing any impacted leaf — which files and which parts of the architecture to
 re-check.
+
+Because edges run from a file to a class, and nothing depends on a file, pass a **class** id: the result
+is the class, the files that use it directly, and their groups. A file or function id returns only itself,
+which does not mean nothing depends on the code in it. To follow the chain further, call `blast_radius`
+on the classes those files define.
 
 Input:
 

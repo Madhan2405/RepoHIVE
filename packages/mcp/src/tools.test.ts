@@ -300,6 +300,17 @@ test("blast_radius truncates deterministically and fails usefully", () => {
   assert.match(unknown, /find_node/);
 });
 
+test("dependency edges run from a file to a class, as the tool descriptions say", () => {
+  assert.ok(view.hierarchy.leafEdges.length > 0);
+  for (const edge of view.hierarchy.leafEdges) {
+    assert.equal(view.hierarchy.nodes.get(edge.source)?.kind, "file", edge.source);
+    assert.equal(view.hierarchy.nodes.get(edge.target)?.kind, "class", edge.target);
+  }
+  // So a file has no dependents, and its blast radius is itself alone.
+  const result = expectOk(blastRadius(view, { nodeId: "file:Bootstrap.java" }));
+  assert.deepEqual(result.impactedNodes, ["file:Bootstrap.java"]);
+});
+
 // ---------------------------------------------------------------------------
 // region_decisions
 // ---------------------------------------------------------------------------

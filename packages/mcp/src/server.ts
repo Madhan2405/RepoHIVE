@@ -57,13 +57,27 @@ directory; prefer an absolute path in MCP client configuration.
   -h, --help   print this help and exit
   --version    print the version and exit`;
 
-const INSTRUCTIONS = `Read-only access to a RepoHIVE index: a Java repository's dependency graph grouped
-into a multi-level hierarchy (repository -> groups -> files -> classes/functions), with a recorded
-per-region decision of whether the authored package structure was preserved or reconstructed by
-community detection. Start with repository_overview, find ids with find_node, then drill in with
-hierarchy_at_level / node_details / blast_radius / region_decisions. All data is read from the index;
-nothing is recomputed. Regions where score and cohesion are both 0 were never assessed - treat their
-decisionConfidence as uninformative (every tool marks these with assessed: false).`;
+/** Sent to the client at initialisation: how to use the six tools, in order. */
+const INSTRUCTIONS = [
+  "Read-only access to one RepoHIVE index: a Java repository's dependency graph grouped into a " +
+    "hierarchy (repository, groups, files, classes, functions), served as recorded with nothing recomputed.",
+  "Call repository_overview first, then read the architecture one level at a time with " +
+    "hierarchy_at_level, starting at level 1.",
+  "Map paths, class names and package names to node ids with find_node.",
+  "Use node_details for a node's direct dependencies and blast_radius before editing.",
+  "Dependency edges run from a file to a class it uses, so to learn what depends on a file, ask " +
+    "about the classes it defines (its children).",
+  "Quote preserve/reconstruct decisions only through region_decisions, and read its assessed field " +
+    "before any score or confidence, because a region with assessed: false was never measured.",
+].join(" ");
+
+/** Every tool only reads the one index the server was launched with. */
+const READ_ONLY = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const;
 
 /** Where the launch path came from. */
 export type LaunchSource = "argv" | "env" | "cwd";
@@ -176,10 +190,11 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Repository overview",
       description:
-        "Orientation call: repository shape (node/edge counts, hierarchy depth, per-level stats), " +
-        "the grouping run's parameters, and an honest summary of the recorded preserve/reconstruct " +
-        "region decisions (split over assessed regions only; unassessed regions are counted separately " +
-        "because their recorded confidence is a formula artifact). Call this first.",
+        "Returns the repository's shape (node and edge counts, hierarchy depth, per-level counts), the " +
+        "grouping run's parameters, and a summary of the recorded preserve/reconstruct region decisions, " +
+        "split over assessed regions only. No parameters. Call this first, then hierarchy_at_level " +
+        "with level 1.",
+      annotations: READ_ONLY,
       inputSchema: {},
     },
     withView(store, (view) => repositoryOverview(view)),
@@ -190,10 +205,12 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Hierarchy at level",
       description:
-        "All nodes at one hierarchy level, canonically ordered and paged: level 0 is the repository " +
-        "node, level 1 the top-level architecture, deeper levels are groups, then files, then " +
-        "classes/functions. Each node carries its parent, child count, descendant file count, region " +
-        "provenance and (for groups) the joined decision. Use repository_overview's perLevel to pick a level.",
+        "Returns the nodes at one hierarchy level in canonical order (0 = repository, 1 = top-level " +
+        "architecture, deeper levels hold groups, files, classes and functions), each with its parent, " +
+        "child and file counts, region provenance and, for groups, the recorded decision. Pages with " +
+        "offset and limit: while truncated is true, call again with offset + returned. Then call " +
+        "node_details on a node, or read the next level.",
+      annotations: READ_ONLY,
       inputSchema: {
         level: z.number().int().min(0).describe("Hierarchy level to list (0 = repository node)"),
         offset: z.number().int().min(0).optional().describe("Skip this many nodes (default 0)"),
@@ -214,9 +231,11 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Find node",
       description:
-        "Look up node ids from names an agent knows: file paths, class/function names, package names, " +
-        "region ids. Case-insensitive substring match over id, packagePath, directoryPath, group package " +
-        "prefix and regionId; exact id matches rank first. Every other tool takes the ids this returns.",
+        "Returns the node ids matching a name you know (path, class or function name, package, region " +
+        "id): case-insensitive substring over id, packagePath, directoryPath, group package prefix and " +
+        "regionId, exact id matches first. limit caps the matches and there is no offset: when " +
+        "truncated is true, narrow the query or set kind. Pass an id to node_details or blast_radius.",
+      annotations: READ_ONLY,
       inputSchema: {
         query: z.string().min(1).describe("Substring to search for (path, package, class name, id)"),
         kind: NODE_KIND.optional().describe("Restrict matches to one node kind"),
@@ -237,10 +256,12 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Node details",
       description:
-        "Everything the index records about one node: hierarchy position (ancestors, children), leaf " +
-        "attributes, region provenance, the full joined decision for groups, and direct one-hop " +
-        "dependency edges in both directions (leaf edges for file/class/function nodes, aggregated " +
-        "cross-group edges for group nodes). Answers 'what does X depend on / who depends on X'.",
+        "Returns what the index records about one node: ancestors, children (the first 50), leaf " +
+        "attributes, region provenance, a group's full decision, and direct dependency edges both ways " +
+        "(cross-group edges for a group). Edges run from a file to a class it uses, so a file has " +
+        "dependencies, a class has dependents and a function neither. edgeLimit caps each direction; " +
+        "there is no offset. Call blast_radius before changing a class.",
+      annotations: READ_ONLY,
       inputSchema: {
         nodeId: z.string().min(1).describe("Exact node id (from find_node or hierarchy_at_level)"),
         edgeLimit: z
@@ -260,10 +281,12 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Blast radius",
       description:
-        "Change-impact analysis (transitive, dependents direction): given a node about to change, " +
-        "every node whose dependency path reaches it, plus the group nodes containing any impacted " +
-        "leaf. Use before an edit to scope which files and which parts of the architecture to re-check. " +
-        "For direct one-hop edges (either direction) use node_details.",
+        "Returns what a change to one node can affect: every node with a dependency path to it (itself " +
+        "included), counts by kind, and the groups containing them. Edges run from a file to a class it " +
+        "uses, so pass a class id to get the files using that class; any other id returns only itself. " +
+        "limit caps each list; there is no offset, and the counts always cover everything. To follow " +
+        "further, call it on the classes those files define.",
+      annotations: READ_ONLY,
       inputSchema: {
         nodeId: z.string().min(1).describe("Exact node id of the entity about to change"),
         limit: z
@@ -283,12 +306,13 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Region decisions",
       description:
-        "The recorded per-region preserve/reconstruct decisions of the adaptive grouping: structural " +
-        "quality score, cohesion, coupling, confidence, override status, and the group nodes each " +
-        "decision produced. Preserved high-score regions are authored boundaries that held; " +
-        "reconstructed regions flag packages whose structure did not. Regions with assessed: false " +
-        "were never assessed (score === 0 && cohesion === 0 by recorded rule) - never read their " +
-        "decisionConfidence as evidence. The summary is always framed over assessed regions only.",
+        "Returns the recorded preserve/reconstruct decision per region: action, structural-quality " +
+        "score, cohesion, coupling, confidence, override status and the groups it produced, plus a " +
+        "summary over assessed regions only. Read assessed first: false means the region was never " +
+        "measured, so its decisionConfidence is not evidence. Filters: action, assessed, regionId, " +
+        "groupId. Pages with offset and limit: while truncated is true, call again with offset + " +
+        "returned. Then call node_details on one of its groupIds.",
+      annotations: READ_ONLY,
       inputSchema: {
         action: z.enum(["preserve", "reconstruct"]).optional().describe("Filter by recorded action"),
         assessed: z

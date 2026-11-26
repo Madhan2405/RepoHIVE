@@ -113,7 +113,19 @@ test("a session lists six tools, answers each, and returns failures as tool erro
     for (const tool of tools) {
       assert.ok(tool.title, `${tool.name} has a title`);
       assert.ok(tool.description, `${tool.name} has a description`);
+      assert.deepEqual(
+        tool.annotations,
+        { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        `${tool.name} is annotated as read-only`,
+      );
     }
+
+    const instructions = session.client.getInstructions() ?? "";
+    const sentences = instructions.split(/(?<=\.)\s+/);
+    assert.ok(sentences.length >= 3 && sentences.length <= 6, `${sentences.length} sentences`);
+    for (const name of TOOL_NAMES) assert.ok(instructions.includes(name), `instructions name ${name}`);
+    assert.match(instructions, /repository_overview first/);
+    assert.match(instructions, /assessed field before any score or confidence/);
 
     const overview = await callOk<{ indexDir: string; nodeCount: number }>(session, "repository_overview");
     assert.equal(overview.indexDir, FIXTURE_INDEX_DIR);
