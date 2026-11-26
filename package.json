@@ -9,8 +9,9 @@
   "scripts": {
     "build": "tsc -b packages/parser packages/core packages/engine packages/views packages/indexer && node packages/views/scripts/write-views-version.mjs",
     "typecheck": "tsc -b packages/parser packages/core packages/engine packages/views packages/indexer && node packages/views/scripts/write-views-version.mjs",
-    "parse": "npm run parse --workspace @repohive/parser --",
-    "group": "npm run group --workspace @repohive/core --",
+    "build:cli": "npm run build --workspace repohive",
+    "parse": "node packages/cli/dist/cli.js parse",
+    "group": "node packages/cli/dist/cli.js group",
     "demo:group-determinism": "npm run demo:group-determinism --workspace @repohive/core --",
     "demo:baselines": "npm run demo:baselines --workspace @repohive/core --",
     "test": "npm run test --workspaces --if-present"
