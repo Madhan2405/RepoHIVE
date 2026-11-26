@@ -71,6 +71,7 @@ test("--help and --version print prose even under --json, in either order", asyn
     ["--json", "--version"],
     ["--help", "--json"],
     ["--json", "-h"],
+    ["group", "--json", "--help"],
   ]) {
     const { io, out, errs } = captureIo();
     assert.equal(await main(argv, io), 0, argv.join(" "));
