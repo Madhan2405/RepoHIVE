@@ -71,6 +71,8 @@ test("--help and --version print prose even under --json, in either order", asyn
     ["--json", "--version"],
     ["--help", "--json"],
     ["--json", "-h"],
+    ["index", "--help", "--json"],
+    ["index", "--json", "--help"],
     ["parse", "--json", "--help"],
     ["group", "--json", "--help"],
   ]) {
