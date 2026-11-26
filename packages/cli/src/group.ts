@@ -85,7 +85,7 @@ export function parseGroupArgs(argv: readonly string[]): ArgsResult {
  *
  * `.repohive/graph.json` first, because that is where `repohive index` and
  * `repohive parse` write it, then `<dir>/graph.json`, which is the parser's own
- * default and what the demo scripts produce. A
+ * default and what the demo scripts read. A
  * directory holding neither falls through to the second path so the failure
  * reported is "graph.json not found", not "you gave me a directory".
  */

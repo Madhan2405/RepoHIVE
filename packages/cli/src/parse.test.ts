@@ -53,7 +53,7 @@ const failingRunner: ParseRunner = async () => ({
 
 /** A directory that exists, so argument handling is what is under test. */
 function tempDirectory(): { dir: string; cleanup(): void } {
-  const dir = mkdtempSync(join(tmpdir(), "repohive-parse-cli-"));
+  const dir = mkdtempSync(join(tmpdir(), "repohive-parse-"));
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 

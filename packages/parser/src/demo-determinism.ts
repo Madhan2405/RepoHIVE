@@ -31,7 +31,7 @@ function defaultFixtureDirectory(): string {
 
 async function main(): Promise<void> {
   const [projectArg, runsArg] = process.argv.slice(2);
-  // Resolved against INIT_CWD, matching parse-cli: under `npm run --workspace`
+  // Resolved against INIT_CWD: under `npm run --workspace`
   // the process cwd is the *package* directory, so a relative path typed at the
   // repository root resolved to the wrong place.
   const projectDirectory =
