@@ -26,7 +26,25 @@ const PIPELINE_HINT =
   "To produce an index, run `repohive index <java-project>` (the RepoHIVE CLI), which writes " +
   "<java-project>/.repohive/index/. Without the CLI, from the RepoHIVE repository root run " +
   "`npm run parse -- <java-project>` then `npm run group -- <java-project>`, which write " +
-  "<java-project>/graph.json and <java-project>/index/. Then point this server at that index directory.";
+  "<java-project>/graph.json and <java-project>/index/. Then point this server at that index " +
+  "directory, or at a project directory that holds .repohive/index/. The server settles which " +
+  "directory it reads once, at startup: restart it if the index was written somewhere else.";
+
+const holdsIndex = (dir: string): boolean => existsSync(join(dir, "hierarchy.json"));
+
+/**
+ * The index directory a launch path names. The path may be an index directory
+ * (it holds hierarchy.json) or a project directory (it holds
+ * .repohive/index/hierarchy.json); the index directory wins when both match.
+ * When neither matches, a path the user gave is kept as given, while the
+ * working directory is read as a project: <cwd>/.repohive/index, which a later
+ * pipeline run can still fill.
+ */
+export function locateIndexDir(path: string, from: "given" | "workingDirectory"): string {
+  if (holdsIndex(path)) return path;
+  const inProject = join(path, ".repohive", "index");
+  return holdsIndex(inProject) || from === "workingDirectory" ? inProject : path;
+}
 
 /**
  * Size+mtime signature of the five index files. Any change (including a file

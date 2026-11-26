@@ -38,14 +38,27 @@ Re-run the pipeline to rebuild it.
 The server speaks MCP over stdio and serves exactly **one** index directory, fixed at launch:
 
 ```
-node packages/mcp/dist/server.js --index /abs/path/to/index
-node packages/mcp/dist/server.js /abs/path/to/index
-REPOHIVE_INDEX=/abs/path/to/index node packages/mcp/dist/server.js
+node packages/mcp/dist/server.js                       # the working directory
+node packages/mcp/dist/server.js --index /abs/path     # an index directory or a project directory
+node packages/mcp/dist/server.js /abs/path
+REPOHIVE_INDEX=/abs/path node packages/mcp/dist/server.js
 ```
 
-Build first (`npm run build --workspace @repohive/mcp` from the repository root). Node 24 or later. The
-directory is the five-file set produced by the group stage: `repository.json`, `hierarchy.json`,
+Build first (`npm run build --workspace @repohive/mcp` from the repository root). Node 24 or later. An
+index directory is the five-file set produced by the group stage: `repository.json`, `hierarchy.json`,
 `nodes.json`, `edges.json`, `metadata.json`.
+
+A path argument wins over `REPOHIVE_INDEX`, and with neither the server uses its working directory. The
+path, from any of the three, may be:
+
+1. an **index directory** (it holds `hierarchy.json`), or
+2. a **project directory** (it holds `.repohive/index/hierarchy.json`).
+
+The index directory wins when both match. The choice is made once, at startup, and one line on stderr
+says which directory was chosen and where the path came from. When neither matches, a path you gave is
+kept as given, and the working directory is read as a project, so `<cwd>/.repohive/index` is served as
+soon as it is written. Hosts that start stdio servers in the project directory therefore need no
+arguments once the project has a `.repohive/index/`.
 
 Example MCP client configuration (Claude Code `.mcp.json`, same shape for other hosts):
 
@@ -64,8 +77,8 @@ Example MCP client configuration (Claude Code `.mcp.json`, same shape for other 
 }
 ```
 
-Relative paths resolve against the server process's working directory, which the host controls — prefer
-absolute paths in configuration.
+Relative paths resolve against the server process's working directory, which the host controls, so
+prefer absolute paths in configuration.
 
 **One index per server process, by design.** An agent host configures MCP servers per project, so the
 index is launch configuration, not a per-call argument. That keeps every tool call free of repeated path

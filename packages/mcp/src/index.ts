@@ -43,4 +43,4 @@ export type {
   ToolResult,
 } from "./tools.js";
 export { buildServer, resolveIndexDirFromArgs } from "./server.js";
-export type { ResolveArgsResult } from "./server.js";
+export type { LaunchSource, ResolveArgsResult } from "./server.js";

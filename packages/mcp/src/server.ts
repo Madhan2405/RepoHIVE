@@ -3,11 +3,13 @@
  * repohive-mcp - read-only MCP server (stdio) over one produced RepoHIVE
  * index/ directory.
  *
- * One server serves one index, fixed at launch (`--index <dir>`, a positional
- * path, or the REPOHIVE_INDEX environment variable). That matches how agent
- * hosts configure MCP servers (one entry per project), keeps every tool call
- * free of repeated path arguments, and means the process can never be steered
- * into reading arbitrary filesystem paths at tool-call time.
+ * One server serves one index, fixed at launch (`--index <path>`, a positional
+ * path, the REPOHIVE_INDEX environment variable, or else the working
+ * directory; a path may name the index directory or its project directory).
+ * That matches how agent hosts configure MCP servers (one entry per project),
+ * keeps every tool call free of repeated path arguments, and means the process
+ * can never be steered into reading arbitrary filesystem paths at tool-call
+ * time.
  *
  * stdout carries the MCP protocol; every diagnostic goes to stderr.
  */
@@ -17,7 +19,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { createIndexStore, type IndexStore } from "./store.js";
+import { createIndexStore, locateIndexDir, type IndexStore } from "./store.js";
 import {
   blastRadius,
   findNode,
@@ -33,15 +35,17 @@ import type { IndexView } from "./view.js";
 const SERVER_NAME = "repohive";
 const SERVER_VERSION = "0.0.0";
 
-const USAGE = `repohive-mcp - read-only MCP server over a RepoHIVE index/ directory
+const USAGE = `repohive-mcp - read-only MCP server (stdio) over one RepoHIVE index
 
-usage: repohive-mcp [--index] <index-dir>
-       REPOHIVE_INDEX=<index-dir> repohive-mcp
+usage: repohive-mcp [[--index] <path>]
+       REPOHIVE_INDEX=<path> repohive-mcp
 
-The directory is the five-file index/ produced by RepoHIVE's group stage
-(repository.json, hierarchy.json, nodes.json, edges.json, metadata.json).
-Relative paths resolve against the current working directory; prefer an
-absolute path in MCP client configuration.`;
+<path> is an index directory (repository.json, hierarchy.json, nodes.json,
+edges.json, metadata.json) or a project directory that holds .repohive/index/.
+The index directory wins when both match. A path argument wins over
+REPOHIVE_INDEX; with neither, the working directory is read as <path>. The
+choice is made once, at startup. Relative paths resolve against the working
+directory; prefer an absolute path in MCP client configuration.`;
 
 const INSTRUCTIONS = `Read-only access to a RepoHIVE index: a Java repository's dependency graph grouped
 into a multi-level hierarchy (repository -> groups -> files -> classes/functions), with a recorded
@@ -51,12 +55,24 @@ hierarchy_at_level / node_details / blast_radius / region_decisions. All data is
 nothing is recomputed. Regions where score and cohesion are both 0 were never assessed - treat their
 decisionConfidence as uninformative (every tool marks these with assessed: false).`;
 
+/** Where the launch path came from. */
+export type LaunchSource = "argv" | "env" | "cwd";
+
+const SOURCE_LABELS: Record<LaunchSource, string> = {
+  argv: "argv",
+  env: "env REPOHIVE_INDEX",
+  cwd: "working directory",
+};
+
 export type ResolveArgsResult =
-  | { ok: true; indexDir: string }
+  | { ok: true; indexDir: string; source: LaunchSource }
   | { ok: true; help: true }
   | { ok: false; message: string };
 
-/** Resolve the index directory from argv (`--index <dir>` or positional) or env. */
+/**
+ * Resolve the index directory from argv (`--index <path>` or positional), else
+ * REPOHIVE_INDEX, else the working directory (see `locateIndexDir`).
+ */
 export function resolveIndexDirFromArgs(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
@@ -88,11 +104,20 @@ export function resolveIndexDirFromArgs(
   if (indexFlag !== undefined && positionals.length > 0) {
     return { ok: false, message: "pass the index directory either as --index or positionally, not both" };
   }
-  const raw = indexFlag ?? positionals[0] ?? env["REPOHIVE_INDEX"];
-  if (raw === undefined || raw.trim().length === 0) {
-    return { ok: false, message: "no index directory given" };
+  const fromArgv = (indexFlag ?? positionals[0])?.trim();
+  if (fromArgv === "") {
+    return { ok: false, message: "the index path is empty" };
   }
-  return { ok: true, indexDir: resolve(cwd, raw.trim()) };
+  // An empty or blank variable counts as unset.
+  const fromEnv = env["REPOHIVE_INDEX"]?.trim() || undefined;
+  const given = fromArgv ?? fromEnv;
+  const source: LaunchSource =
+    fromArgv !== undefined ? "argv" : fromEnv !== undefined ? "env" : "cwd";
+  const indexDir =
+    given === undefined
+      ? locateIndexDir(resolve(cwd), "workingDirectory")
+      : locateIndexDir(resolve(cwd, given), "given");
+  return { ok: true, indexDir, source };
 }
 
 /** Serialize a handler outcome as an MCP tool result (JSON text on success). */
@@ -285,12 +310,15 @@ async function main(): Promise<void> {
     return;
   }
 
+  console.error(
+    `repohive-mcp: index directory ${resolved.indexDir} (from ${SOURCE_LABELS[resolved.source]})`,
+  );
   const store = createIndexStore(resolved.indexDir);
   const probe = store.load();
   if (probe.ok) {
     console.error(
-      `repohive-mcp: serving index at ${resolved.indexDir} ` +
-        `(${probe.view.metadata.nodeCount} nodes, ${probe.view.summary.totalRegions} regions)`,
+      `repohive-mcp: serving ${probe.view.metadata.nodeCount} nodes, ` +
+        `${probe.view.summary.totalRegions} regions`,
     );
   } else {
     // Not fatal: the index may be generated after launch; tools report the

@@ -8,7 +8,16 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { INDEX_FILE_NAMES } from "@repohive/core";
@@ -129,24 +138,89 @@ test("load parses the real fixture and caches the view until a file changes", ()
 test("resolveIndexDirFromArgs accepts --index, a positional, or the environment", () => {
   const cwd = "/work/project";
 
+  // None of these paths exists, so a given path is kept as given.
   const flag = resolveIndexDirFromArgs(["--index", "out/index"], {}, cwd);
-  assert.deepEqual(flag, { ok: true, indexDir: "/work/project/out/index" });
+  assert.deepEqual(flag, { ok: true, indexDir: "/work/project/out/index", source: "argv" });
 
   const positional = resolveIndexDirFromArgs(["/abs/index"], {}, cwd);
-  assert.deepEqual(positional, { ok: true, indexDir: "/abs/index" });
+  assert.deepEqual(positional, { ok: true, indexDir: "/abs/index", source: "argv" });
 
   const env = resolveIndexDirFromArgs([], { REPOHIVE_INDEX: "elsewhere" }, cwd);
-  assert.deepEqual(env, { ok: true, indexDir: "/work/project/elsewhere" });
+  assert.deepEqual(env, { ok: true, indexDir: "/work/project/elsewhere", source: "env" });
 
   // argv wins over the environment.
   const both = resolveIndexDirFromArgs(["--index", "/a"], { REPOHIVE_INDEX: "/b" }, cwd);
-  assert.deepEqual(both, { ok: true, indexDir: "/a" });
+  assert.deepEqual(both, { ok: true, indexDir: "/a", source: "argv" });
+});
+
+test("with no path, or a blank variable, the working directory's .repohive/index is served", () => {
+  const expected = { ok: true, indexDir: "/work/project/.repohive/index", source: "cwd" };
+  assert.deepEqual(resolveIndexDirFromArgs([], {}, "/work/project"), expected);
+  assert.deepEqual(resolveIndexDirFromArgs([], { REPOHIVE_INDEX: "  " }, "/work/project"), expected);
+});
+
+test("a launch path may be an index directory or a project directory, from any source", () => {
+  const root = mkdtempSync(join(tmpdir(), "repohive-mcp-launch-"));
+  // Resolution looks only for hierarchy.json; loading is a separate step.
+  const putIndex = (dir: string): void => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "hierarchy.json"), "{}", "utf8");
+  };
+  try {
+    const project = join(root, "project");
+    const projectIndex = join(project, ".repohive", "index");
+    putIndex(projectIndex);
+
+    const cases = [
+      { argv: ["--index", project], env: {}, cwd: root, source: "argv" },
+      { argv: [project], env: {}, cwd: root, source: "argv" },
+      { argv: ["project"], env: {}, cwd: root, source: "argv" },
+      { argv: [], env: { REPOHIVE_INDEX: project }, cwd: root, source: "env" },
+      { argv: [], env: {}, cwd: project, source: "cwd" },
+      { argv: [projectIndex], env: {}, cwd: root, source: "argv" },
+      { argv: [], env: {}, cwd: projectIndex, source: "cwd" },
+    ];
+    for (const { argv, env, cwd, source } of cases) {
+      assert.deepEqual(
+        resolveIndexDirFromArgs(argv, env, cwd),
+        { ok: true, indexDir: projectIndex, source },
+        `argv ${JSON.stringify(argv)} env ${JSON.stringify(env)} cwd ${cwd}`,
+      );
+    }
+
+    // An index directory wins when the path also holds .repohive/index.
+    putIndex(project);
+    assert.deepEqual(resolveIndexDirFromArgs([project], {}, root), {
+      ok: true,
+      indexDir: project,
+      source: "argv",
+    });
+    assert.deepEqual(resolveIndexDirFromArgs([], {}, project), {
+      ok: true,
+      indexDir: project,
+      source: "cwd",
+    });
+
+    // Neither matches: a given path stays as given.
+    const empty = join(root, "empty");
+    mkdirSync(empty);
+    assert.deepEqual(resolveIndexDirFromArgs([empty], {}, root), {
+      ok: true,
+      indexDir: empty,
+      source: "argv",
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("resolveIndexDirFromArgs rejects bad invocations with specific messages", () => {
   const cwd = "/work";
-  const none = resolveIndexDirFromArgs([], {}, cwd);
-  assert.equal(none.ok, false);
+  for (const argv of [[""], ["--index", " "]]) {
+    const empty = resolveIndexDirFromArgs(argv, { REPOHIVE_INDEX: "/b" }, cwd);
+    assert.equal(empty.ok, false);
+    if (!empty.ok) assert.match(empty.message, /index path is empty/);
+  }
 
   const dangling = resolveIndexDirFromArgs(["--index"], {}, cwd);
   assert.equal(dangling.ok, false);
