@@ -30,6 +30,7 @@ import {
   type JsonDurations,
 } from "./json.js";
 import { resolveFromCwd } from "./paths.js";
+import { fileCountStatus } from "./progress.js";
 
 export const PARSE_SUMMARY = "stage 1 alone: Java sources to .repohive/graph.json";
 
@@ -267,13 +268,21 @@ export async function main(
   }
 
   const excludedSegments = resolveExcludedSegments(parsed.value);
-  const result = await run({
-    projectDirectory,
-    outputPath: graphPath,
-    // The default, stated: writing the graph is the whole of this command.
-    writeGraph: true,
-    ...(excludedSegments !== undefined ? { excludedSegments } : {}),
-  });
+  // A line for a person watching a terminal; never under --json.
+  const status = json ? undefined : io.status?.bind(io);
+  let result: Awaited<ReturnType<ParseRunner>>;
+  try {
+    result = await run({
+      projectDirectory,
+      outputPath: graphPath,
+      // The default, stated: writing the graph is the whole of this command.
+      writeGraph: true,
+      ...(excludedSegments !== undefined ? { excludedSegments } : {}),
+      ...(status !== undefined ? { onProgress: fileCountStatus(status, "parse: parsing") } : {}),
+    });
+  } finally {
+    status?.("");
+  }
 
   if (!result.ok) {
     return reportFailure(io, json, result.errors);

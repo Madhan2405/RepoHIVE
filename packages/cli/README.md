@@ -135,6 +135,10 @@ path that does not exist at all is `2`, in every command, and nothing is written
 - **stdout** carries the result: human prose, or exactly one JSON document under `--json`.
 - **stderr** carries diagnostics and human error prose, never any part of the result.
 
+Without `--json`, and only when stderr is a terminal, `index` and `parse` keep one progress line on stderr while they
+run, such as `index: parsing 120/480 files` or `index: grouping`, and erase it before reporting. It is not part of the
+contract: do not parse it.
+
 Under `--json` a command writes its document to stdout and nothing to stderr, on success and on
 failure alike: the failure document is the result. So `repohive index . --json | jq .ok` is always
 well formed.

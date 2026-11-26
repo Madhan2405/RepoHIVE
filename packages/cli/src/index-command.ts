@@ -52,6 +52,7 @@ import {
   type JsonDurations,
 } from "./json.js";
 import { resolveFromCwd } from "./paths.js";
+import { fileCountStatus } from "./progress.js";
 import {
   repositoryNameOf,
   VIEW_DIRECTORY_NAME,
@@ -153,7 +154,11 @@ export async function main(
   }
 
   const grouping = parsed.value.config;
-  const result = await run({
+  // Progress is prose for a person watching: never under --json, and only where
+  // there is a terminal to rewrite a line on.
+  const status = json ? undefined : io.status?.bind(io);
+  const parsing = status && fileCountStatus(status, "index: parsing");
+  const options: EngineOptions = {
     projectDirectory,
     // The default, stated: `.repohive/graph.json` is part of the layout this
     // command promises, and `group` re-runs start from it.
@@ -164,7 +169,25 @@ export async function main(
     // Omitted rather than passed empty, so the core applies its own defaults
     // through exactly the path an untuned run takes.
     ...(Object.keys(grouping).length > 0 ? { grouping } : {}),
-  });
+    ...(status !== undefined
+      ? {
+          onProgress: (event) => {
+            if (event.stage === "parse" && event.completed !== undefined && event.total !== undefined) {
+              parsing?.(event.completed, event.total);
+            } else if (event.stage === "group" && event.kind === "start") {
+              status("index: grouping");
+            }
+          },
+        }
+      : {}),
+  };
+  let result: EngineResult;
+  try {
+    result = await run(options);
+  } finally {
+    // Erased before anything else is printed, however the run ended.
+    status?.("");
+  }
 
   if (!result.ok) {
     if (json) {
