@@ -15,8 +15,8 @@
  *   (see `isAssessed` in view.ts for the recorded unassessed-region rule).
  * - Every list is canonically ordered, and truncation is by an explicit
  *   `limit` over that canonical order with a `truncated` flag - so identical
- *   input yields identical output. The two offset-paged tools also end a page
- *   early at {@link MAX_PAGE_CHARS}; `returned` says where to continue.
+ *   input yields identical output. Every paged list also ends early at
+ *   {@link MAX_PAGE_CHARS}; offset plus the returned count says where to go on.
  */
 
 import type { NodeKind } from "@repohive/shared";
@@ -44,11 +44,11 @@ export const LIMITS = {
 } as const;
 
 /**
- * The most text one page of hierarchy_at_level or region_decisions carries.
- * Their maximum `limit` of large records would otherwise run to hundreds of
- * thousands of characters, more than an agent host accepts from one call.
+ * The most text one result of a paged tool carries, whatever its `limit`. An
+ * agent host may not pass a larger result to the model: Claude Code delivered
+ * 36,000 characters whole and saved 52,000 to a file instead (README).
  */
-export const MAX_PAGE_CHARS = 90_000;
+export const MAX_PAGE_CHARS = 30_000;
 
 /** The text of a successful result; page sizes are measured on exactly this. */
 export function serializeResult(value: unknown): string {
@@ -56,22 +56,21 @@ export function serializeResult(value: unknown): string {
 }
 
 /**
- * The result holding the longest leading run of `items` that fits
- * {@link MAX_PAGE_CHARS}. At least one item is kept, however large, so that
- * paging by offset always advances.
+ * `resultOf(n)` for the largest page size `n` up to `count` whose text fits
+ * {@link MAX_PAGE_CHARS}. A page holds at least one item, however large, so
+ * that paging by offset always advances.
  */
-function fitPage<I, R>(items: readonly I[], resultOf: (page: I[]) => R): R {
-  const fits = (count: number): boolean =>
-    serializeResult(resultOf(items.slice(0, count))).length <= MAX_PAGE_CHARS;
-  if (fits(items.length)) return resultOf([...items]);
+function fitPage<R>(count: number, resultOf: (size: number) => R): R {
+  const fits = (size: number): boolean => serializeResult(resultOf(size)).length <= MAX_PAGE_CHARS;
+  if (count <= 1 || fits(count)) return resultOf(count);
   let low = 1;
-  let high = items.length - 1;
+  let high = count - 1;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
     if (fits(middle)) low = middle;
     else high = middle - 1;
   }
-  return resultOf(items.slice(0, low));
+  return resultOf(low);
 }
 
 const ID_SHAPE_HINT =
@@ -92,10 +91,10 @@ function checkBounds(
   return null;
 }
 
-function checkOffset(value: number | undefined): string | null {
+function checkOffset(value: number | undefined, name = "offset"): string | null {
   if (value === undefined) return null;
   if (!Number.isInteger(value) || value < 0) {
-    return `offset must be a non-negative integer, got ${value}`;
+    return `${name} must be a non-negative integer, got ${value}`;
   }
   return null;
 }
@@ -315,13 +314,13 @@ export function hierarchyAtLevel(
     .slice(offset, offset + limit)
     .map((id) => levelNodeOf(view, view.hierarchy.nodes.get(id)!));
   return ok(
-    fitPage(nodes, (page) => ({
+    fitPage(nodes.length, (size) => ({
       level: input.level,
       totalAtLevel: ids.length,
       offset,
-      returned: page.length,
-      truncated: offset + page.length < ids.length,
-      nodes: page,
+      returned: size,
+      truncated: offset + size < ids.length,
+      nodes: nodes.slice(0, size),
     })),
   );
 }
@@ -347,6 +346,7 @@ export interface FoundNode {
 export interface FindNodeResult {
   query: string;
   totalMatches: number;
+  offset: number;
   returned: number;
   truncated: boolean;
   matches: FoundNode[];
@@ -355,6 +355,7 @@ export interface FindNodeResult {
 export interface FindNodeInput {
   query: string;
   kind?: NodeKind;
+  offset?: number;
   limit?: number;
 }
 
@@ -365,11 +366,13 @@ export interface FindNodeInput {
  * matches; ties break on ascending id, so results are deterministic.
  */
 export function findNode(view: IndexView, input: FindNodeInput): ToolResult<FindNodeResult> {
-  const boundsError = checkBounds("limit", input.limit, LIMITS.findMatches.max);
+  const boundsError =
+    checkBounds("limit", input.limit, LIMITS.findMatches.max) ?? checkOffset(input.offset);
   if (boundsError !== null) return fail(boundsError);
   const query = input.query.trim();
   if (query.length === 0) return fail("query must be a non-empty string");
   const limit = input.limit ?? LIMITS.findMatches.default;
+  const offset = input.offset ?? 0;
   const needle = query.toLowerCase();
 
   const scored: Array<{ rank: number; node: HierarchyNode; matchedOn: MatchedField }> = [];
@@ -394,26 +397,29 @@ export function findNode(view: IndexView, input: FindNodeInput): ToolResult<Find
   }
   scored.sort((a, b) => a.rank - b.rank || compareIds(a.node.id, b.node.id));
 
-  const page = scored.slice(0, limit);
-  return ok({
-    query,
-    totalMatches: scored.length,
-    returned: page.length,
-    truncated: page.length < scored.length,
-    matches: page.map(({ node, matchedOn }) => {
-      const leaf = view.hierarchy.leafAttributes.get(node.id);
-      return {
-        id: node.id,
-        kind: node.kind,
-        level: node.level,
-        name: displayNameOf(view, node),
-        matchedOn,
-        packagePath: leaf?.packagePath ?? null,
-        directoryPath: leaf !== undefined ? leaf.directoryPath : null,
-        region: regionRefOf(node),
-      };
-    }),
+  const matches = scored.slice(offset, offset + limit).map(({ node, matchedOn }): FoundNode => {
+    const leaf = view.hierarchy.leafAttributes.get(node.id);
+    return {
+      id: node.id,
+      kind: node.kind,
+      level: node.level,
+      name: displayNameOf(view, node),
+      matchedOn,
+      packagePath: leaf?.packagePath ?? null,
+      directoryPath: leaf !== undefined ? leaf.directoryPath : null,
+      region: regionRefOf(node),
+    };
   });
+  return ok(
+    fitPage(matches.length, (size) => ({
+      query,
+      totalMatches: scored.length,
+      offset,
+      returned: size,
+      truncated: offset + size < scored.length,
+      matches: matches.slice(0, size),
+    })),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -467,6 +473,9 @@ export interface NodeDetails {
   region: RegionRef | null;
   /** Full recorded decision for a group with region provenance; null otherwise. */
   decision: DecisionRecord | null;
+  /** Edges skipped in each direction, and the most any direction returned here. */
+  edgeOffset: number;
+  edgesReturned: number;
   /** Direct leaf dependency edges (file/class/function nodes); null on group/repository nodes. */
   dependencies: { total: number; truncated: boolean; edges: LeafEdgeOut[] } | null;
   dependents: { total: number; truncated: boolean; edges: LeafEdgeIn[] } | null;
@@ -477,6 +486,7 @@ export interface NodeDetails {
 
 export interface NodeDetailsInput {
   nodeId: string;
+  edgeOffset?: number;
   edgeLimit?: number;
 }
 
@@ -488,7 +498,9 @@ export interface NodeDetailsInput {
  * the transitive version, in the dependents direction only).
  */
 export function nodeDetails(view: IndexView, input: NodeDetailsInput): ToolResult<NodeDetails> {
-  const boundsError = checkBounds("edgeLimit", input.edgeLimit, LIMITS.detailEdges.max);
+  const boundsError =
+    checkBounds("edgeLimit", input.edgeLimit, LIMITS.detailEdges.max) ??
+    checkOffset(input.edgeOffset, "edgeOffset");
   if (boundsError !== null) return fail(boundsError);
   const nodeId = input.nodeId.trim();
   if (nodeId.length === 0) return fail(`nodeId must be a non-empty string. ${ID_SHAPE_HINT}`);
@@ -497,6 +509,7 @@ export function nodeDetails(view: IndexView, input: NodeDetailsInput): ToolResul
     return fail(`node not found: "${nodeId}". ${ID_SHAPE_HINT}`);
   }
   const edgeLimit = input.edgeLimit ?? LIMITS.detailEdges.default;
+  const edgeOffset = input.edgeOffset ?? 0;
 
   const ancestors: NodeDetails["ancestors"] = [];
   let cursor = node.parentId !== null ? view.hierarchy.nodes.get(node.parentId) : undefined;
@@ -520,82 +533,67 @@ export function nodeDetails(view: IndexView, input: NodeDetailsInput): ToolResul
   const isLeafKind = node.kind === "file" || node.kind === "class" || node.kind === "function";
   const isGroup = node.kind === "group";
 
-  const outgoing = view.dependenciesOf.get(node.id) ?? [];
-  const incoming = view.dependentsOf.get(node.id) ?? [];
-  const groupOutgoing = view.groupDependenciesOf.get(node.id) ?? [];
-  const groupIncoming = view.groupDependentsOf.get(node.id) ?? [];
+  const outgoing = isLeafKind ? (view.dependenciesOf.get(node.id) ?? []) : [];
+  const incoming = isLeafKind ? (view.dependentsOf.get(node.id) ?? []) : [];
+  const groupOutgoing = isGroup ? (view.groupDependenciesOf.get(node.id) ?? []) : [];
+  const groupIncoming = isGroup ? (view.groupDependentsOf.get(node.id) ?? []) : [];
+  const longest = Math.max(
+    outgoing.length,
+    incoming.length,
+    groupOutgoing.length,
+    groupIncoming.length,
+  );
 
   const fullDecision =
     isGroup && node.regionId !== undefined
       ? view.decisionsByRegion.get(node.regionId)
       : undefined;
 
-  return ok({
-    id: node.id,
-    kind: node.kind,
-    level: node.level,
-    name: displayNameOf(view, node),
-    parentId: node.parentId,
-    ancestors,
-    childCount: node.childIds.length,
-    childrenTruncated: children.length < node.childIds.length,
-    children,
-    descendantFileCount: view.descendantFileCount.get(node.id) ?? 0,
-    packagePrefix: isGroup ? (view.packagePrefixOf.get(node.id) ?? "") : null,
-    packagePath: leaf?.packagePath ?? null,
-    directoryPath: leaf !== undefined ? leaf.directoryPath : null,
-    definedInFile: leaf?.definedInFile ?? null,
-    region: regionRefOf(node),
-    decision: fullDecision !== undefined ? decisionRecordOf(view, fullDecision) : null,
-    dependencies: isLeafKind
-      ? {
-          total: outgoing.length,
-          truncated: outgoing.length > edgeLimit,
-          edges: outgoing.slice(0, edgeLimit).map((edge) => ({
-            target: edge.target,
-            importFrequency: edge.importFrequency,
-            methodCallFrequency: edge.methodCallFrequency,
-            sharedTypeCount: edge.sharedTypeCount,
-            strength: edge.strength,
-          })),
-        }
-      : null,
-    dependents: isLeafKind
-      ? {
-          total: incoming.length,
-          truncated: incoming.length > edgeLimit,
-          edges: incoming.slice(0, edgeLimit).map((edge) => ({
-            source: edge.source,
-            importFrequency: edge.importFrequency,
-            methodCallFrequency: edge.methodCallFrequency,
-            sharedTypeCount: edge.sharedTypeCount,
-            strength: edge.strength,
-          })),
-        }
-      : null,
-    groupDependencies: isGroup
-      ? {
-          total: groupOutgoing.length,
-          truncated: groupOutgoing.length > edgeLimit,
-          edges: groupOutgoing.slice(0, edgeLimit).map((edge) => ({
-            target: edge.target,
-            level: edge.level,
-            weight: edge.weight,
-          })),
-        }
-      : null,
-    groupDependents: isGroup
-      ? {
-          total: groupIncoming.length,
-          truncated: groupIncoming.length > edgeLimit,
-          edges: groupIncoming.slice(0, edgeLimit).map((edge) => ({
-            source: edge.source,
-            level: edge.level,
-            weight: edge.weight,
-          })),
-        }
-      : null,
-  });
+  const resultOf = (size: number): NodeDetails => {
+    const channel = <E, O>(edges: readonly E[], outOf: (edge: E) => O) => {
+      const page = edges.slice(edgeOffset, edgeOffset + size).map(outOf);
+      return { total: edges.length, truncated: edgeOffset + page.length < edges.length, edges: page };
+    };
+    const leafStrengths = (edge: (typeof outgoing)[number]) => ({
+      importFrequency: edge.importFrequency,
+      methodCallFrequency: edge.methodCallFrequency,
+      sharedTypeCount: edge.sharedTypeCount,
+      strength: edge.strength,
+    });
+    return {
+      id: node.id,
+      kind: node.kind,
+      level: node.level,
+      name: displayNameOf(view, node),
+      parentId: node.parentId,
+      ancestors,
+      childCount: node.childIds.length,
+      childrenTruncated: children.length < node.childIds.length,
+      children,
+      descendantFileCount: view.descendantFileCount.get(node.id) ?? 0,
+      packagePrefix: isGroup ? (view.packagePrefixOf.get(node.id) ?? "") : null,
+      packagePath: leaf?.packagePath ?? null,
+      directoryPath: leaf !== undefined ? leaf.directoryPath : null,
+      definedInFile: leaf?.definedInFile ?? null,
+      region: regionRefOf(node),
+      decision: fullDecision !== undefined ? decisionRecordOf(view, fullDecision) : null,
+      edgeOffset,
+      edgesReturned: size,
+      dependencies: isLeafKind
+        ? channel(outgoing, (edge) => ({ target: edge.target, ...leafStrengths(edge) }))
+        : null,
+      dependents: isLeafKind
+        ? channel(incoming, (edge) => ({ source: edge.source, ...leafStrengths(edge) }))
+        : null,
+      groupDependencies: isGroup
+        ? channel(groupOutgoing, (edge) => ({ target: edge.target, level: edge.level, weight: edge.weight }))
+        : null,
+      groupDependents: isGroup
+        ? channel(groupIncoming, (edge) => ({ source: edge.source, level: edge.level, weight: edge.weight }))
+        : null,
+    };
+  };
+  return ok(fitPage(Math.max(0, Math.min(edgeLimit, longest - edgeOffset)), resultOf));
 }
 
 // ---------------------------------------------------------------------------
@@ -607,6 +605,9 @@ export interface BlastRadiusResult {
   /** Impacted nodes, including the queried node itself (engine semantics). */
   impactedNodeCount: number;
   kindBreakdown: Record<NodeKind, number>;
+  /** Entries skipped in each list, and the most either list returned here. */
+  offset: number;
+  returned: number;
   impactedNodes: string[];
   truncated: boolean;
   containingGroupCount: number;
@@ -616,6 +617,7 @@ export interface BlastRadiusResult {
 
 export interface BlastRadiusInput {
   nodeId: string;
+  offset?: number;
   limit?: number;
 }
 
@@ -626,11 +628,13 @@ export interface BlastRadiusInput {
  * of the architecture to re-check before an edit.
  */
 export function blastRadius(view: IndexView, input: BlastRadiusInput): ToolResult<BlastRadiusResult> {
-  const boundsError = checkBounds("limit", input.limit, LIMITS.blastNodes.max);
+  const boundsError =
+    checkBounds("limit", input.limit, LIMITS.blastNodes.max) ?? checkOffset(input.offset);
   if (boundsError !== null) return fail(boundsError);
   const nodeId = input.nodeId.trim();
   if (nodeId.length === 0) return fail(`nodeId must be a non-empty string. ${ID_SHAPE_HINT}`);
   const limit = input.limit ?? LIMITS.blastNodes.default;
+  const offset = input.offset ?? 0;
 
   const analyzed = analyzeBlastRadius(view.hierarchy, nodeId);
   if (!analyzed.ok) {
@@ -656,25 +660,32 @@ export function blastRadius(view: IndexView, input: BlastRadiusInput): ToolResul
     if (kind !== undefined) kindBreakdown[kind]++;
   }
 
-  const groups = groupNodes.slice(0, limit).map((id) => {
-    const groupNode = view.hierarchy.nodes.get(id)!;
-    return {
-      id,
-      name: displayNameOf(view, groupNode),
-      regionId: groupNode.regionId ?? null,
-    };
-  });
+  const groups = groupNodes
+    .slice(offset, offset + limit)
+    .map((id) => {
+      const groupNode = view.hierarchy.nodes.get(id)!;
+      return { id, name: displayNameOf(view, groupNode), regionId: groupNode.regionId ?? null };
+    });
+  const nodes = impacted.slice(offset, offset + limit);
 
-  return ok({
-    nodeId,
-    impactedNodeCount: impacted.length,
-    kindBreakdown,
-    impactedNodes: impacted.slice(0, limit),
-    truncated: impacted.length > limit,
-    containingGroupCount: groupNodes.length,
-    containingGroups: groups,
-    containingGroupsTruncated: groupNodes.length > limit,
-  });
+  return ok(
+    fitPage(Math.max(nodes.length, groups.length), (size) => {
+      const impactedNodes = nodes.slice(0, size);
+      const containingGroups = groups.slice(0, size);
+      return {
+        nodeId,
+        impactedNodeCount: impacted.length,
+        kindBreakdown,
+        offset,
+        returned: size,
+        impactedNodes,
+        truncated: offset + impactedNodes.length < impacted.length,
+        containingGroupCount: groupNodes.length,
+        containingGroups,
+        containingGroupsTruncated: offset + containingGroups.length < groupNodes.length,
+      };
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -771,7 +782,7 @@ export function regionDecisions(
   const records = candidates
     .slice(offset, offset + limit)
     .map((decision) => decisionRecordOf(view, decision));
-  const resultOf = (page: DecisionRecord[]): RegionDecisionsResult => ({
+  const resultOf = (size: number): RegionDecisionsResult => ({
     structuralQualityBoundary: view.metadata.structuralQualityBoundary,
     metricWeights: {
       cohesion: view.metadata.metricWeights.cohesion,
@@ -783,9 +794,9 @@ export function regionDecisions(
     summary: view.summary,
     totalMatching: candidates.length,
     offset,
-    returned: page.length,
-    truncated: offset + page.length < candidates.length,
-    regions: page,
+    returned: size,
+    truncated: offset + size < candidates.length,
+    regions: records.slice(0, size),
   });
-  return ok(fitPage(records, resultOf));
+  return ok(fitPage(records.length, resultOf));
 }

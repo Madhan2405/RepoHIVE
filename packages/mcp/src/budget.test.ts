@@ -1,6 +1,6 @@
 /**
  * Output budgets: a result that was cut says so, and says what there was, so an
- * agent can get the rest; an offset-paged result never exceeds the page budget.
+ * agent can get the rest; a paged result never exceeds the page budget.
  * Run over the sample fixture index, and over an enlarged copy of it where the
  * fixture is too small to be cut.
  */
@@ -39,12 +39,12 @@ function expectOk<T>(result: ToolResult<T>): T {
  * The fixture with `count` more files under the repository node, `count` more
  * region decisions, and a dependency from every added file on one class.
  */
-function enlargedView(count: number): { view: IndexView; classId: string; rootId: string } {
+function enlargedView(count: number, stem = ""): { view: IndexView; classId: string; rootId: string } {
   const { hierarchy, metadata } = loadView();
   const root = [...hierarchy.nodes.values()].find((node) => node.kind === "repository")!;
   const classId = "class:src|com.example.model.User";
   const nodes = new Map(hierarchy.nodes);
-  const added = Array.from({ length: count }, (_, i) => `file:added/File${String(i).padStart(5, "0")}.java`);
+  const added = Array.from({ length: count }, (_, i) => `file:added/${stem}File${String(i).padStart(5, "0")}.java`);
   for (const id of added) {
     nodes.set(id, { id, kind: "file", level: 1, parentId: root.id, childIds: [] });
   }
@@ -153,51 +153,94 @@ test("with default parameters a long list is cut at the default and flagged", ()
  * Read a whole list in pages of the largest size, checking each page against the
  * budget, and return the ids in the order they came.
  */
-function readAll<R extends { offset: number; returned: number; truncated: boolean }>(
+function readAll<R>(
   call: (offset: number, limit: number) => ToolResult<R>,
-  idsOf: (page: R) => string[],
+  read: (page: R) => { offset: number; returned: number; truncated: boolean; ids: string[] },
   limit: number,
 ): string[] {
   const ids: string[] = [];
   let cutShort = 0;
   let truncated = true;
   while (truncated) {
-    const page = expectOk(call(ids.length, limit));
+    const value = expectOk(call(ids.length, limit));
+    const page = read(value);
     assert.equal(page.offset, ids.length);
-    assert.equal(page.returned, idsOf(page).length);
+    assert.equal(page.returned, page.ids.length);
     assert.ok(page.returned > 0, "a page always advances");
-    assert.ok(serializeResult(page).length <= MAX_PAGE_CHARS, `${serializeResult(page).length} characters`);
+    assert.ok(serializeResult(value).length <= MAX_PAGE_CHARS, `${serializeResult(value).length} characters`);
     if (page.truncated && page.returned < limit) {
       cutShort++;
       // The cut is no earlier than it has to be: asking for one more changes nothing.
-      assert.equal(expectOk(call(ids.length, page.returned + 1)).returned, page.returned);
+      assert.equal(read(expectOk(call(ids.length, page.returned + 1))).returned, page.returned);
     }
-    ids.push(...idsOf(page));
+    ids.push(...page.ids);
     truncated = page.truncated;
   }
   assert.ok(cutShort > 0, "the budget cut at least one page");
   return ids;
 }
 
-test("a page too large for the budget ends early and offset + returned reads the rest", () => {
-  const large = enlargedView(LIMITS.hierarchyNodes.max * 4);
+test("every paged tool ends a page at the budget and offsets read the rest", () => {
+  const large = enlargedView(LIMITS.blastNodes.max);
 
   const nodeIds = readAll(
     (offset, limit) => hierarchyAtLevel(large.view, { level: 1, offset, limit }),
-    (page) => page.nodes.map((node) => node.id),
+    (page) => ({ ...page, ids: page.nodes.map((node) => node.id) }),
     LIMITS.hierarchyNodes.max,
   );
   assert.deepEqual(nodeIds, large.view.idsByLevel[1]);
 
   const regionIds = readAll(
     (offset, limit) => regionDecisions(large.view, { offset, limit }),
-    (page) => page.regions.map((region) => region.regionId),
+    (page) => ({ ...page, ids: page.regions.map((region) => region.regionId) }),
     LIMITS.regionDecisions.max,
   );
   assert.deepEqual(
     regionIds,
     large.view.decisionsSorted.map((decision) => decision.regionId),
   );
+
+  const impacted = readAll(
+    (offset, limit) => blastRadius(large.view, { nodeId: large.classId, offset, limit }),
+    (page) => ({ ...page, ids: page.impactedNodes }),
+    LIMITS.blastNodes.max,
+  );
+  assert.equal(impacted.length, expectOk(blastRadius(large.view, { nodeId: large.classId })).impactedNodeCount);
+  assert.equal(new Set(impacted).size, impacted.length);
+
+  const sources = readAll(
+    (edgeOffset, edgeLimit) => nodeDetails(large.view, { nodeId: large.classId, edgeOffset, edgeLimit }),
+    (page) => ({
+      offset: page.edgeOffset,
+      returned: page.edgesReturned,
+      truncated: page.dependents!.truncated,
+      ids: page.dependents!.edges.map((edge) => edge.source),
+    }),
+    LIMITS.detailEdges.max,
+  );
+  assert.deepEqual(sources, large.view.dependentsOf.get(large.classId)!.map((edge) => edge.source));
+
+  // The search's page maximum is small, so only long matches reach the budget.
+  const long = enlargedView(LIMITS.findMatches.max, "d".repeat(400));
+  const matched = readAll(
+    (offset, limit) => findNode(long.view, { query: "added", offset, limit }),
+    (page) => ({ ...page, ids: page.matches.map((match) => match.id) }),
+    LIMITS.findMatches.max,
+  );
+  assert.equal(matched.length, LIMITS.findMatches.max);
+});
+
+test("an offset past the end returns an empty page that is not truncated", () => {
+  const classId = "class:src|com.example.model.User";
+  const details = expectOk(nodeDetails(view, { nodeId: classId, edgeOffset: 1000 }));
+  assert.deepEqual(
+    [details.edgesReturned, details.dependents!.edges.length, details.dependents!.truncated],
+    [0, 0, false],
+  );
+  const blast = expectOk(blastRadius(view, { nodeId: classId, offset: 1000 }));
+  assert.deepEqual([blast.returned, blast.truncated, blast.containingGroupsTruncated], [0, false, false]);
+  const found = expectOk(findNode(view, { query: "example", offset: 1000 }));
+  assert.deepEqual([found.returned, found.truncated], [0, false]);
 });
 
 test("one record larger than the budget is still returned, so paging advances", () => {

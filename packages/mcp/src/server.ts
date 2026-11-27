@@ -178,7 +178,7 @@ function withView<A, T>(
   };
 }
 
-const PAGE_CUT = `a page also ends at ${MAX_PAGE_CHARS.toLocaleString("en-US")} characters`;
+const PAGE_CUT = `a result also ends at ${MAX_PAGE_CHARS.toLocaleString("en-US")} characters`;
 
 const NODE_KIND = z.enum(["file", "class", "function", "group", "repository"]);
 
@@ -237,12 +237,14 @@ export function buildServer(store: IndexStore): McpServer {
       description:
         "Returns the node ids matching a name you know (path, class or function name, package, region " +
         "id): case-insensitive substring over id, packagePath, directoryPath, group package prefix and " +
-        "regionId, exact id matches first. limit caps the matches and there is no offset: when " +
-        "truncated is true, narrow the query or set kind. Pass an id to node_details or blast_radius.",
+        "regionId, exact id matches first. " +
+        `Pages with offset and limit (${PAGE_CUT}): when truncated is true, narrow the query, set ` +
+        "kind or call again with offset + returned. Pass an id to node_details or blast_radius.",
       annotations: READ_ONLY,
       inputSchema: {
         query: z.string().min(1).describe("Substring to search for (path, package, class name, id)"),
         kind: NODE_KIND.optional().describe("Restrict matches to one node kind"),
+        offset: z.number().int().min(0).optional().describe("Skip this many matches (default 0)"),
         limit: z
           .number()
           .int()
@@ -263,11 +265,18 @@ export function buildServer(store: IndexStore): McpServer {
         "Returns what the index records about one node: ancestors, children (the first 50), leaf " +
         "attributes, region provenance, a group's full decision, and direct dependency edges both ways " +
         "(cross-group edges for a group). Edges run from a file to a class it uses, so a file has " +
-        "dependencies, a class has dependents and a function neither. edgeLimit caps each direction; " +
-        "there is no offset. Call blast_radius before changing a class.",
+        "dependencies, a class has dependents and a function neither. Pages each direction with " +
+        `edgeOffset and edgeLimit (${PAGE_CUT}): while a direction is truncated, call again with ` +
+        "edgeOffset + edgesReturned. Call blast_radius before changing a class.",
       annotations: READ_ONLY,
       inputSchema: {
         nodeId: z.string().min(1).describe("Exact node id (from find_node or hierarchy_at_level)"),
+        edgeOffset: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Skip this many edges in each direction (default 0)"),
         edgeLimit: z
           .number()
           .int()
@@ -288,11 +297,18 @@ export function buildServer(store: IndexStore): McpServer {
         "Returns what a change to one node can affect: every node with a dependency path to it (itself " +
         "included), counts by kind, and the groups containing them. Edges run from a file to a class it " +
         "uses, so pass a class id to get the files using that class; any other id returns only itself. " +
-        "limit caps each list; there is no offset, and the counts always cover everything. To follow " +
-        "further, call it on the classes those files define.",
+        `The counts always cover everything. Pages both lists with offset and limit (${PAGE_CUT}): ` +
+        "to see more, call again with offset + returned. To follow further, call it on the classes " +
+        "those files define.",
       annotations: READ_ONLY,
       inputSchema: {
         nodeId: z.string().min(1).describe("Exact node id of the entity about to change"),
+        offset: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Skip this many entries in each list (default 0)"),
         limit: z
           .number()
           .int()
