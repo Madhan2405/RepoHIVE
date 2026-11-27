@@ -300,15 +300,26 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Blast radius",
       description:
-        "Returns what a change to one node can affect: every node with a dependency path to it (itself " +
-        "included), counts by kind, and the groups containing them. Edges run from a file to a class it " +
-        "uses, so pass a class id to get the files using that class; any other id returns only itself. " +
-        `The counts always cover everything. Pages both lists with offset and limit (${PAGE_CUT}): ` +
-        "to see more, call again with offset + returned. To follow further, call it on the classes " +
-        "those files define.",
+        "Returns which files depend on a class, file or group: how many, in which groups, and the most " +
+        "referencing files. Use it before changing code, instead of searching for usages. depth 1 (the " +
+        "default) is direct users; a higher depth also takes the users of the classes those files declare, " +
+        'an upper bound on indirect impact. detail "full" adds each file\'s reference counts and returns ' +
+        `more of them. Pages with offset and limit (${PAGE_CUT}). Dependencies are those visible in Java ` +
+        "source: wiring by XML, reflection or strings is not included.",
       annotations: READ_ONLY,
       inputSchema: {
-        nodeId: z.string().min(1).describe("Exact node id of the entity about to change"),
+        nodeId: z.string().min(1).describe("Class, file or group id about to change"),
+        depth: z
+          .number()
+          .int()
+          .min(1)
+          .max(LIMITS.blastDepth.max)
+          .optional()
+          .describe(`How many steps of users to follow (default ${LIMITS.blastDepth.default})`),
+        detail: z
+          .enum(["summary", "full"])
+          .optional()
+          .describe("summary (default): file ids; full: a record per file"),
         offset: z
           .number()
           .int()
@@ -321,7 +332,10 @@ export function buildServer(store: IndexStore): McpServer {
           .min(1)
           .max(LIMITS.blastNodes.max)
           .optional()
-          .describe(`Maximum ids to return in each list (default ${LIMITS.blastNodes.default})`),
+          .describe(
+            `Maximum entries per list (default ${LIMITS.blastNodes.default}, ` +
+              `${LIMITS.blastNodes.fullDefault} with detail full)`,
+          ),
       },
     },
     withView(store, blastRadius),

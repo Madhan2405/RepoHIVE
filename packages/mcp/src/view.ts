@@ -104,6 +104,8 @@ export interface IndexView {
   dependentsOf: Map<NodeId, LeafEdge[]>;
   /** Outgoing cross-group edges by source group id, sorted by target id. */
   groupDependenciesOf: Map<NodeId, CrossGroupEdge[]>;
+  /** Class ids by the file declaring them, ascending. */
+  classesByFile: Map<NodeId, NodeId[]>;
   /** Incoming cross-group edges by target group id, sorted by source id. */
   groupDependentsOf: Map<NodeId, CrossGroupEdge[]>;
   /** Count of `file`-kind descendants per node (a file counts itself). */
@@ -250,6 +252,17 @@ export function buildIndexView(
     regionMemberFileCount.set(cursor.regionId, (regionMemberFileCount.get(cursor.regionId) ?? 0) + 1);
   }
 
+  const classesByFile = new Map<NodeId, NodeId[]>();
+  for (const node of nodes.values()) {
+    if (node.kind !== "class") continue;
+    const file = leafAttributes.get(node.id)?.definedInFile;
+    if (file === undefined) continue;
+    const list = classesByFile.get(file);
+    if (list) list.push(node.id);
+    else classesByFile.set(file, [node.id]);
+  }
+  for (const list of classesByFile.values()) list.sort(compareIds);
+
   const nodeKindCounts: Record<NodeKind, number> = {
     repository: 0,
     group: 0,
@@ -269,6 +282,7 @@ export function buildIndexView(
     indexDir,
     hierarchy,
     metadata,
+    classesByFile,
     decisionsByRegion,
     decisionsSorted,
     dependenciesOf,

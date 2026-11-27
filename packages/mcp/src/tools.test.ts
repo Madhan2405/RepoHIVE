@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { compareIds, parseIndex } from "@repohive/core";
+import { analyzeBlastRadius, compareIds, parseIndex } from "@repohive/core";
 import { FIXTURE_INDEX_DIR } from "./make-fixture.js";
 import { createIndexStore } from "./store.js";
 import { buildIndexView, isAssessed, type IndexView } from "./view.js";
@@ -25,6 +25,7 @@ import {
   nodeDetails,
   regionDecisions,
   repositoryOverview,
+  type AffectedFile,
 } from "./tools.js";
 
 if (!existsSync(join(FIXTURE_INDEX_DIR, "metadata.json"))) {
@@ -263,40 +264,153 @@ test("node_details fails usefully on unknown and empty ids", () => {
 // blast_radius
 // ---------------------------------------------------------------------------
 
-test("blast_radius returns the impacted set with containing groups", () => {
-  // Bootstrap.java depends on UserService, so UserService's blast radius
-  // includes Bootstrap.java.
-  const result = expectOk(blastRadius(view, { nodeId: "class:src|com.example.service.UserService" }));
-  assert.ok(result.impactedNodes.includes("class:src|com.example.service.UserService"));
-  assert.ok(result.impactedNodes.includes("file:Bootstrap.java"), "reverse reachability reaches the dependent");
+const USER_SERVICE = "class:src|com.example.service.UserService";
+
+test("blast_radius summarises the files using a class and the groups holding them", () => {
+  const result = expectOk(blastRadius(view, { nodeId: USER_SERVICE }));
+  assert.equal(result.definedInFile, view.hierarchy.leafAttributes.get(USER_SERVICE)!.definedInFile);
+  assert.ok(result.files.includes("file:Bootstrap.java"), "a direct user is listed");
+  assert.equal(result.depth, 1);
+  assert.deepEqual(result.filesByDepth, [result.affectedFileCount]);
+  assert.equal(result.files.length, result.affectedFileCount);
   assert.equal(result.truncated, false);
-  assert.equal(result.impactedNodeCount, result.impactedNodes.length);
-  assertAscending(result.impactedNodes, "impacted nodes");
+  assert.equal(result.groupCount, result.groups.length);
+  assert.equal(
+    result.groups.reduce((sum, group) => sum + group.files, 0),
+    result.affectedFileCount,
+    "each affected file is counted in one group",
+  );
+  for (const group of result.groups) assert.equal(kindOf(group.id), "group");
+});
 
-  const kindSum = Object.values(result.kindBreakdown).reduce((a, b) => a + b, 0);
-  assert.equal(kindSum, result.impactedNodeCount);
-
-  assert.equal(result.containingGroupCount, result.containingGroups.length);
-  for (const group of result.containingGroups) {
-    assert.equal(view.hierarchy.nodes.get(group.id)?.kind, "group");
+test("blast_radius at depth 1 is the engine's reverse reachability over files", () => {
+  for (const node of view.hierarchy.nodes.values()) {
+    if (node.kind !== "class") continue;
+    const own = view.hierarchy.leafAttributes.get(node.id)?.definedInFile;
+    const analyzed = analyzeBlastRadius(view.hierarchy, node.id);
+    assert.ok(analyzed.ok);
+    const expected = analyzed.value.nodes.filter((id) => id !== node.id && id !== own);
+    const result = expectOk(blastRadius(view, { nodeId: node.id, limit: LIMITS.blastNodes.max }));
+    assert.deepEqual([...(result.files as string[])].sort(compareIds), expected, node.id);
   }
 });
 
-test("blast_radius truncates deterministically and fails usefully", () => {
-  const full = expectOk(blastRadius(view, { nodeId: "class:src|com.example.service.UserService" }));
-  if (full.impactedNodeCount > 1) {
-    const capped = expectOk(
-      blastRadius(view, { nodeId: "class:src|com.example.service.UserService", limit: 1 }),
-    );
-    assert.equal(capped.impactedNodes.length, 1);
-    assert.equal(capped.truncated, true);
-    assert.equal(capped.impactedNodeCount, full.impactedNodeCount);
-    assert.deepEqual(capped.impactedNodes, full.impactedNodes.slice(0, 1));
+test("blast_radius full detail gives each file's recorded signals, most referenced first", () => {
+  const summary = expectOk(blastRadius(view, { nodeId: USER_SERVICE }));
+  const full = expectOk(blastRadius(view, { nodeId: USER_SERVICE, detail: "full" }));
+  const records = full.files as AffectedFile[];
+  assert.deepEqual(records.map((file) => file.id), summary.files);
+  for (const record of records) {
+    const edge = view.dependenciesOf.get(record.id)!.find((e) => e.target === USER_SERVICE)!;
+    assert.deepEqual(record, {
+      id: record.id,
+      depth: 1,
+      importFrequency: edge.importFrequency,
+      methodCallFrequency: edge.methodCallFrequency,
+      sharedTypeCount: edge.sharedTypeCount,
+    });
   }
+  const strengths = records.map(
+    (record) => view.dependenciesOf.get(record.id)!.find((e) => e.target === USER_SERVICE)!.strength,
+  );
+  assert.deepEqual(strengths, [...strengths].sort((a, b) => b - a));
+});
+
+/** Three files in a chain: c uses b's class, b uses a's class. */
+function chainView(): IndexView {
+  const { hierarchy, metadata } = view;
+  const root = [...hierarchy.nodes.values()].find((node) => node.kind === "repository")!;
+  const nodes = new Map(hierarchy.nodes);
+  const leafAttributes = new Map(hierarchy.leafAttributes);
+  const leafEdges = [...hierarchy.leafEdges];
+  for (const name of ["a", "b", "c"]) {
+    const file = `file:chain/${name}.java`;
+    const type = `class:chain.${name}`;
+    nodes.set(file, { id: file, kind: "file", level: 1, parentId: root.id, childIds: [type] });
+    nodes.set(type, { id: type, kind: "class", level: 2, parentId: file, childIds: [] });
+    leafAttributes.set(type, { id: type, kind: "class", directoryPath: "chain", definedInFile: file });
+  }
+  const signals = { importFrequency: 1, methodCallFrequency: 2, sharedTypeCount: 0, strength: 3 };
+  leafEdges.push(
+    { source: "file:chain/b.java", target: "class:chain.a", ...signals },
+    { source: "file:chain/c.java", target: "class:chain.b", ...signals },
+    // A cycle back, which must not be walked twice.
+    { source: "file:chain/a.java", target: "class:chain.c", ...signals },
+  );
+  return buildIndexView(FIXTURE_INDEX_DIR, {
+    hierarchy: { ...hierarchy, nodes, leafAttributes, leafEdges },
+    metadata,
+  });
+}
+
+test("blast_radius depth follows the classes each affected file declares", () => {
+  const chain = chainView();
+  const direct = expectOk(blastRadius(chain, { nodeId: "class:chain.a" }));
+  assert.deepEqual([direct.files, direct.filesByDepth], [["file:chain/b.java"], [1]]);
+  assert.equal(direct.moreBeyondDepth, true);
+
+  const deeper = expectOk(blastRadius(chain, { nodeId: "class:chain.a", depth: 5, detail: "full" }));
+  assert.deepEqual(deeper.filesByDepth, [1, 1], "the queried class's own file is never counted");
+  assert.equal(deeper.moreBeyondDepth, false);
+  assert.deepEqual(
+    (deeper.files as AffectedFile[]).map((file) => [file.id, file.depth, file.via]),
+    [
+      ["file:chain/b.java", 1, undefined],
+      ["file:chain/c.java", 2, ["class:chain.b"]],
+    ],
+  );
+});
+
+test("blast_radius reads a file as the classes it declares, and a group as its files", () => {
+  const chain = chainView();
+  const file = expectOk(blastRadius(chain, { nodeId: "file:chain/a.java" }));
+  assert.deepEqual(file.files, ["file:chain/b.java"]);
+  assert.equal(file.definedInFile, undefined);
+
+  for (const node of view.hierarchy.nodes.values()) {
+    if (node.kind !== "group") continue;
+    const inside = new Set<string>();
+    const stack = [node.id];
+    while (stack.length > 0) {
+      const current = view.hierarchy.nodes.get(stack.pop()!)!;
+      if (current.kind === "file") inside.add(current.id);
+      else stack.push(...current.childIds);
+    }
+    const expected = new Set(
+      view.hierarchy.leafEdges
+        .filter(
+          (edge) =>
+            !inside.has(edge.source) &&
+            inside.has(view.hierarchy.leafAttributes.get(edge.target)!.definedInFile!),
+        )
+        .map((edge) => edge.source),
+    );
+    const result = expectOk(blastRadius(view, { nodeId: node.id, limit: LIMITS.blastNodes.max }));
+    assert.deepEqual(new Set(result.files), expected, node.id);
+  }
+
+  const repository = expectOk(blastRadius(view, { nodeId: view.idsByLevel[0]![0]! }));
+  assert.equal(repository.affectedFileCount, 0, "nothing is outside the repository");
+});
+
+test("blast_radius fails usefully on functions and unknown ids", () => {
+  const method = [...view.hierarchy.nodes.values()].find((node) => node.kind === "function")!;
+  const message = expectFail(blastRadius(view, { nodeId: method.id }));
+  assert.match(message, /recorded on classes, not functions/);
+  assert.ok(message.includes(view.hierarchy.leafAttributes.get(method.id)!.definedInFile!));
 
   const unknown = expectFail(blastRadius(view, { nodeId: "file:missing/Nope.java" }));
   assert.match(unknown, /node not found/);
   assert.match(unknown, /find_node/);
+  assert.match(expectFail(blastRadius(view, { nodeId: USER_SERVICE, depth: 0 })), /depth must be/);
+});
+
+test("dependency edges run from a file to a class, as the tool descriptions say", () => {
+  assert.ok(view.hierarchy.leafEdges.length > 0);
+  for (const edge of view.hierarchy.leafEdges) {
+    assert.equal(view.hierarchy.nodes.get(edge.source)?.kind, "file", edge.source);
+    assert.equal(view.hierarchy.nodes.get(edge.target)?.kind, "class", edge.target);
+  }
 });
 
 test("records leave out what the id or the region id already says", () => {
@@ -324,17 +438,6 @@ test("records leave out what the id or the region id already says", () => {
     "definedInFile",
     "region",
   ]);
-});
-
-test("dependency edges run from a file to a class, as the tool descriptions say", () => {
-  assert.ok(view.hierarchy.leafEdges.length > 0);
-  for (const edge of view.hierarchy.leafEdges) {
-    assert.equal(view.hierarchy.nodes.get(edge.source)?.kind, "file", edge.source);
-    assert.equal(view.hierarchy.nodes.get(edge.target)?.kind, "class", edge.target);
-  }
-  // So a file has no dependents, and its blast radius is itself alone.
-  const result = expectOk(blastRadius(view, { nodeId: "file:Bootstrap.java" }));
-  assert.deepEqual(result.impactedNodes, ["file:Bootstrap.java"]);
 });
 
 // ---------------------------------------------------------------------------

@@ -26,6 +26,8 @@ export {
   repositoryOverview,
 } from "./tools.js";
 export type {
+  AffectedFile,
+  AffectedGroup,
   BlastRadiusInput,
   BlastRadiusResult,
   DecisionBrief,

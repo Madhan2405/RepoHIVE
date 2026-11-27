@@ -107,10 +107,10 @@ test("every list that is cut says so and says how much there was", () => {
   }
 
   const blast = expectOk(blastRadius(view, { nodeId: "class:src|com.example.model.User", limit: 1 }));
-  assert.deepEqual([blast.impactedNodes.length, blast.truncated], [1, true]);
-  assert.deepEqual([blast.containingGroups.length, blast.containingGroupsTruncated], [1, true]);
-  assert.ok(blast.impactedNodeCount > 1);
-  assert.ok(blast.containingGroupCount > 1);
+  assert.deepEqual([blast.files.length, blast.truncated], [1, true]);
+  assert.deepEqual([blast.groups.length, blast.groupsTruncated], [1, true]);
+  assert.ok(blast.affectedFileCount > 1);
+  assert.ok(blast.groupCount > 1);
 
   const regions = expectOk(regionDecisions(view, { limit: 1 }));
   assert.deepEqual(
@@ -141,8 +141,10 @@ test("with default parameters a long list is cut at the default and flagged", ()
   assert.ok(root.childCount > LIMITS.detailChildren.max);
 
   const blast = expectOk(blastRadius(large.view, { nodeId: large.classId }));
-  assert.equal(blast.impactedNodes.length, LIMITS.blastNodes.default);
+  assert.equal(blast.files.length, LIMITS.blastNodes.default);
   assert.equal(blast.truncated, true);
+  const detailed = expectOk(blastRadius(large.view, { nodeId: large.classId, detail: "full" }));
+  assert.equal(detailed.files.length, Math.min(LIMITS.blastNodes.fullDefault, detailed.affectedFileCount));
 
   const regions = expectOk(regionDecisions(large.view, {}));
   assert.equal(regions.returned, LIMITS.regionDecisions.default);
@@ -200,13 +202,13 @@ test("every paged tool ends a page at the budget and offsets read the rest", () 
     large.view.decisionsSorted.map((decision) => decision.regionId),
   );
 
-  const impacted = readAll(
+  const affected = readAll(
     (offset, limit) => blastRadius(large.view, { nodeId: large.classId, offset, limit }),
-    (page) => ({ ...page, ids: page.impactedNodes }),
+    (page) => ({ ...page, ids: page.files as string[] }),
     LIMITS.blastNodes.max,
   );
-  assert.equal(impacted.length, expectOk(blastRadius(large.view, { nodeId: large.classId })).impactedNodeCount);
-  assert.equal(new Set(impacted).size, impacted.length);
+  assert.equal(affected.length, expectOk(blastRadius(large.view, { nodeId: large.classId })).affectedFileCount);
+  assert.equal(new Set(affected).size, affected.length);
 
   const sources = readAll(
     (edgeOffset, edgeLimit) => nodeDetails(large.view, { nodeId: large.classId, edgeOffset, edgeLimit }),
@@ -238,7 +240,7 @@ test("an offset past the end returns an empty page that is not truncated", () =>
     [0, 0, false],
   );
   const blast = expectOk(blastRadius(view, { nodeId: classId, offset: 1000 }));
-  assert.deepEqual([blast.returned, blast.truncated, blast.containingGroupsTruncated], [0, false, false]);
+  assert.deepEqual([blast.returned, blast.truncated, blast.groupsTruncated], [0, false, false]);
   const found = expectOk(findNode(view, { query: "example", offset: 1000 }));
   assert.deepEqual([found.returned, found.truncated], [0, false]);
 });

@@ -24,7 +24,7 @@
  */
 
 import type { NodeKind } from "@repohive/shared";
-import { analyzeBlastRadius, compareIds } from "@repohive/core";
+import { compareIds } from "@repohive/core";
 import type { HierarchyNode, PerLevelStats, RegionDecision, RunConfiguration } from "@repohive/core";
 import { displayNameOf, isAssessed } from "./view.js";
 import type { DecisionSummary, IndexView } from "./view.js";
@@ -43,7 +43,8 @@ export const LIMITS = {
   findMatches: { default: 20, max: 100 },
   detailEdges: { default: 25, max: 500 },
   detailChildren: { max: 50 },
-  blastNodes: { default: 25, max: 2000 },
+  blastNodes: { default: 10, fullDefault: 100, max: 2000 },
+  blastDepth: { default: 1, max: 10 },
   regionDecisions: { default: 20, max: 500 },
 } as const;
 
@@ -593,86 +594,205 @@ export function nodeDetails(view: IndexView, input: NodeDetailsInput): ToolResul
 // blast_radius
 // ---------------------------------------------------------------------------
 
+/** A group holding affected files: the nearest group above each of them. */
+export interface AffectedGroup extends NodeRef {
+  files: number;
+}
+
+/** One affected file with what it records using, for `detail: "full"`. */
+export interface AffectedFile {
+  id: string;
+  /** 1 = uses a class of the queried node directly. */
+  depth: number;
+  importFrequency: number;
+  methodCallFrequency: number;
+  sharedTypeCount: number;
+  /** The classes it uses on the way back; left out when only the queried class could be meant. */
+  via?: string[];
+}
+
 export interface BlastRadiusResult {
   nodeId: string;
-  /** Impacted nodes, including the queried node itself (engine semantics). */
-  impactedNodeCount: number;
-  kindBreakdown: Record<NodeKind, number>;
+  /** A queried class: the file declaring it. */
+  definedInFile?: string;
+  depth: number;
+  affectedFileCount: number;
+  /** Affected file count per depth, nearest first; they sum to affectedFileCount. */
+  filesByDepth: number[];
+  /** Files further away than `depth` exist. */
+  moreBeyondDepth: boolean;
+  groupCount: number;
+  /** Most affected files first. */
+  groups: AffectedGroup[];
+  groupsTruncated: boolean;
   /** Entries skipped in each list, and the most either list returned here. */
   offset: number;
   returned: number;
-  impactedNodes: string[];
+  /** Nearest first, then most referenced. Ids for a summary, records for full detail. */
+  files: Array<string | AffectedFile>;
   truncated: boolean;
-  containingGroupCount: number;
-  containingGroups: NodeRef[];
-  containingGroupsTruncated: boolean;
 }
 
 export interface BlastRadiusInput {
   nodeId: string;
+  depth?: number;
+  detail?: "summary" | "full";
   offset?: number;
   limit?: number;
 }
 
+/** The files and classes a node covers: what changing it changes. */
+function coveredBy(view: IndexView, node: HierarchyNode): { files: Set<string>; classes: string[] } {
+  if (node.kind === "class") {
+    const file = view.hierarchy.leafAttributes.get(node.id)?.definedInFile;
+    return { files: new Set(file === undefined ? [] : [file]), classes: [node.id] };
+  }
+  const files = new Set<string>();
+  const stack = [node];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (current.kind === "file") files.add(current.id);
+    else for (const childId of current.childIds) stack.push(view.hierarchy.nodes.get(childId)!);
+  }
+  return { files, classes: [...files].flatMap((file) => view.classesByFile.get(file) ?? []) };
+}
+
+interface Reached {
+  id: string;
+  depth: number;
+  importFrequency: number;
+  methodCallFrequency: number;
+  sharedTypeCount: number;
+  strength: number;
+  via: string[];
+}
+
+/** The files using any of `classes` that are not in `seen`, with their summed recorded signals. */
+function usersOf(view: IndexView, classes: readonly string[], seen: ReadonlySet<string>, depth: number): Reached[] {
+  const found = new Map<string, Reached>();
+  for (const target of classes) {
+    for (const edge of view.dependentsOf.get(target) ?? []) {
+      if (seen.has(edge.source)) continue;
+      let entry = found.get(edge.source);
+      if (entry === undefined) {
+        entry = {
+          id: edge.source,
+          depth,
+          importFrequency: 0,
+          methodCallFrequency: 0,
+          sharedTypeCount: 0,
+          strength: 0,
+          via: [],
+        };
+        found.set(edge.source, entry);
+      }
+      entry.importFrequency += edge.importFrequency;
+      entry.methodCallFrequency += edge.methodCallFrequency;
+      entry.sharedTypeCount += edge.sharedTypeCount;
+      entry.strength += edge.strength;
+      entry.via.push(target);
+    }
+  }
+  return [...found.values()].sort((a, b) => b.strength - a.strength || compareIds(a.id, b.id));
+}
+
+function nearestGroupOf(view: IndexView, id: string): HierarchyNode | undefined {
+  let cursor = view.hierarchy.nodes.get(id);
+  while (cursor !== undefined && cursor.kind !== "group") {
+    cursor = cursor.parentId !== null ? view.hierarchy.nodes.get(cursor.parentId) : undefined;
+  }
+  return cursor;
+}
+
 /**
- * Change-impact scoping: the engine's reverse-reachability analysis. Given a
- * node about to change, every node with a dependency path reaching it, plus
- * the group nodes containing any impacted leaf - which files and which parts
- * of the architecture to re-check before an edit.
+ * Change-impact scoping: the files with a recorded dependency on a node, by a
+ * walk back over the recorded edges. Depth 1 is the files using a class of the
+ * node. Each further depth takes the classes those files declare and finds
+ * their users: an upper bound, since a use need not carry a change onwards.
  */
 export function blastRadius(view: IndexView, input: BlastRadiusInput): ToolResult<BlastRadiusResult> {
   const boundsError =
-    checkBounds("limit", input.limit, LIMITS.blastNodes.max) ?? checkOffset(input.offset);
+    checkBounds("limit", input.limit, LIMITS.blastNodes.max) ??
+    checkBounds("depth", input.depth, LIMITS.blastDepth.max) ??
+    checkOffset(input.offset);
   if (boundsError !== null) return fail(boundsError);
   const nodeId = input.nodeId.trim();
   if (nodeId.length === 0) return fail(`nodeId must be a non-empty string. ${ID_SHAPE_HINT}`);
-  const limit = input.limit ?? LIMITS.blastNodes.default;
+  const node = view.hierarchy.nodes.get(nodeId);
+  if (node === undefined) return fail(`node not found: "${nodeId}". ${ID_SHAPE_HINT}`);
+  const declaredIn = view.hierarchy.leafAttributes.get(node.id)?.definedInFile;
+  if (node.kind === "function") {
+    return fail(
+      `dependencies are recorded on classes, not functions, so nothing can be said about "${nodeId}" ` +
+        `alone. Ask about the class declaring it, or about its file "${declaredIn}".`,
+    );
+  }
+  const full = input.detail === "full";
+  const depth = input.depth ?? LIMITS.blastDepth.default;
+  const limit = input.limit ?? (full ? LIMITS.blastNodes.fullDefault : LIMITS.blastNodes.default);
   const offset = input.offset ?? 0;
 
-  const analyzed = analyzeBlastRadius(view.hierarchy, nodeId);
-  if (!analyzed.ok) {
-    if (analyzed.error.code === "NODE_NOT_FOUND") {
-      return fail(`node not found: "${nodeId}". ${ID_SHAPE_HINT}`);
+  const covered = coveredBy(view, node);
+  const seen = new Set<string>(covered.files);
+  const reached: Reached[] = [];
+  const filesByDepth: number[] = [];
+  let frontier = covered.classes;
+  let moreBeyondDepth = false;
+  for (let level = 1; frontier.length > 0; level++) {
+    const users = usersOf(view, frontier, seen, level);
+    if (users.length === 0) break;
+    if (level > depth) {
+      moreBeyondDepth = true;
+      break;
     }
-    if (analyzed.error.code === "EMPTY_NODE_ID") {
-      return fail(`nodeId must be a non-empty string. ${ID_SHAPE_HINT}`);
+    for (const user of users) {
+      seen.add(user.id);
+      reached.push(user);
     }
-    return fail(`blast radius failed: ${analyzed.error.code}`);
+    filesByDepth.push(users.length);
+    frontier = users.flatMap((user) => view.classesByFile.get(user.id) ?? []);
   }
 
-  const { nodes: impacted, groupNodes } = analyzed.value;
-  const kindBreakdown: Record<NodeKind, number> = {
-    repository: 0,
-    group: 0,
-    file: 0,
-    class: 0,
-    function: 0,
-  };
-  for (const id of impacted) {
-    const kind = view.hierarchy.nodes.get(id)?.kind;
-    if (kind !== undefined) kindBreakdown[kind]++;
+  const filesPerGroup = new Map<string, { node: HierarchyNode; files: number }>();
+  for (const file of reached) {
+    const group = nearestGroupOf(view, file.id);
+    if (group === undefined) continue;
+    const entry = filesPerGroup.get(group.id);
+    if (entry === undefined) filesPerGroup.set(group.id, { node: group, files: 1 });
+    else entry.files++;
   }
+  const ranked = [...filesPerGroup.values()].sort(
+    (a, b) => b.files - a.files || compareIds(a.node.id, b.node.id),
+  );
 
-  const groups = groupNodes
+  const groups = ranked
     .slice(offset, offset + limit)
-    .map((id) => nodeRefOf(view, view.hierarchy.nodes.get(id)!));
-  const nodes = impacted.slice(offset, offset + limit);
+    .map((entry) => ({ ...nodeRefOf(view, entry.node), files: entry.files }));
+  const onlyOneTarget = node.kind === "class";
+  const files = reached.slice(offset, offset + limit).map((file): string | AffectedFile => {
+    if (!full) return file.id;
+    const { strength: _ranking, via, ...record } = file;
+    return onlyOneTarget && file.depth === 1 ? record : { ...record, via: [...via].sort(compareIds) };
+  });
 
   return ok(
-    fitPage(Math.max(nodes.length, groups.length), (size) => {
-      const impactedNodes = nodes.slice(0, size);
-      const containingGroups = groups.slice(0, size);
+    fitPage(Math.max(files.length, groups.length), (size) => {
+      const filePage = files.slice(0, size);
+      const groupPage = groups.slice(0, size);
       return {
         nodeId,
-        impactedNodeCount: impacted.length,
-        kindBreakdown,
+        ...(node.kind === "class" && declaredIn !== undefined ? { definedInFile: declaredIn } : {}),
+        depth,
+        affectedFileCount: reached.length,
+        filesByDepth,
+        moreBeyondDepth,
+        groupCount: ranked.length,
+        groups: groupPage,
+        groupsTruncated: offset + groupPage.length < ranked.length,
         offset,
         returned: size,
-        impactedNodes,
-        truncated: offset + impactedNodes.length < impacted.length,
-        containingGroupCount: groupNodes.length,
-        containingGroups,
-        containingGroupsTruncated: offset + containingGroups.length < groupNodes.length,
+        files: filePage,
+        truncated: offset + filePage.length < reached.length,
       };
     }),
   );

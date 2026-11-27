@@ -139,7 +139,11 @@ test("a session lists six tools, answers each, and returns failures as tool erro
     const found = await callOk<{ matches: Array<{ id: string }> }>(session, "find_node", { query: "User" });
     const nodeId = found.matches[0]!.id;
     await callOk(session, "node_details", { nodeId });
-    await callOk(session, "blast_radius", { nodeId });
+    const classes = await callOk<{ matches: Array<{ id: string }> }>(session, "find_node", {
+      query: "User",
+      kind: "class",
+    });
+    await callOk(session, "blast_radius", { nodeId: classes.matches[0]!.id, depth: 3, detail: "full" });
     await callOk(session, "region_decisions");
 
     const unknown = await call(session, "node_details", { nodeId: "class:com.example.Nope" });
