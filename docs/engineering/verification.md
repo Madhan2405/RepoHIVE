@@ -136,7 +136,7 @@ Measured 2026-11-26, Linux arm64, Node v24.22.0, after the `group` and `parse` w
 `parser` 244 / 244, `core` 164 / 164 (the 12 tests of the `group` command are now in the CLI), `engine` 77 / 77,
 `repohive` (the CLI) 58 / 58, 70 / 70 after the viewer page and its tests were added, and 103 / 103 after `index` and
 `view` began writing the page. One of those tests runs only on Linux (it stands in for `xdg-open`) and is skipped
-elsewhere.
+elsewhere. Measured 2026-11-27 on the same machine: 104 / 104, with a check of the files `npm pack` would ship.
 
 ### Gates for the design package
 

@@ -16,7 +16,7 @@ extended. The long form of the second line above is `npm exec repohive index .`,
 abbreviates.
 
 Nothing here is published yet. The package is `private: true` at `0.0.0` to match its siblings;
-publishing is a separate, owner-driven change.
+publishing is a separate, owner-driven change, with its checklist in `PUBLISHING.md` in the source tree.
 
 ## Commands
 
