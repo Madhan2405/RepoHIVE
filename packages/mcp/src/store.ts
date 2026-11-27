@@ -7,7 +7,9 @@
  * Loads are cached against a size+mtime signature of the five index files, so
  * an unchanged index parses once per server lifetime while a re-run of the
  * group stage is picked up on the next tool call - a long-lived server never
- * silently serves a stale index.
+ * silently serves a stale index. Which directory under the launch path holds
+ * the index is also looked up on each call, so a project indexed for the first
+ * time after launch needs no restart.
  */
 
 import { existsSync, statSync } from "node:fs";
@@ -27,8 +29,8 @@ const PIPELINE_HINT =
   "<java-project>/.repohive/index/. Without the CLI, from the RepoHIVE repository root run " +
   "`npm run parse -- <java-project>` then `npm run group -- <java-project>`, which write " +
   "<java-project>/graph.json and <java-project>/index/. Then point this server at that index " +
-  "directory, or at a project directory that holds .repohive/index/. The server settles which " +
-  "directory it reads once, at startup: restart it if the index was written somewhere else.";
+  "directory, or at a project directory that holds .repohive/index/. The server looks again on each " +
+  "call, but only at the path it was launched with.";
 
 const holdsIndex = (dir: string): boolean => existsSync(join(dir, "hierarchy.json"));
 
@@ -67,7 +69,7 @@ export function createIndexStore(dir: string): IndexStore {
   const indexDir = resolve(dir);
   let cached: { signature: string; outcome: LoadResult } | null = null;
 
-  const loadFresh = (): LoadResult => {
+  const loadFresh = (indexDir: string): LoadResult => {
     if (!existsSync(indexDir)) {
       return {
         ok: false,
@@ -95,13 +97,12 @@ export function createIndexStore(dir: string): IndexStore {
   return {
     indexDir,
     load(): LoadResult {
-      const signature = signatureOf(indexDir);
-      if (cached !== null && cached.signature === signature) {
-        return cached.outcome;
+      const current = locateIndexDir(indexDir, "given");
+      const signature = `${current}|${signatureOf(current)}`;
+      if (cached === null || cached.signature !== signature) {
+        cached = { signature, outcome: loadFresh(current) };
       }
-      const outcome = loadFresh();
-      cached = { signature, outcome };
-      return outcome;
+      return cached.outcome;
     },
   };
 }

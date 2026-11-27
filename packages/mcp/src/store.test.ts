@@ -245,3 +245,18 @@ test("resolveIndexDirFromArgs rejects bad invocations with specific messages", (
     assert.equal(resolveIndexDirFromArgs(argv, {}, cwd).ok, false, argv.join(" "));
   }
 });
+
+test("a project indexed for the first time after launch is picked up", () => {
+  requireFixture();
+  const project = mkdtempSync(join(tmpdir(), "repohive-mcp-late-"));
+  try {
+    const store = createIndexStore(project);
+    assert.equal(store.load().ok, false);
+    cpSync(FIXTURE_INDEX_DIR, join(project, ".repohive", "index"), { recursive: true });
+    const loaded = store.load();
+    if (!loaded.ok) assert.fail(loaded.message);
+    assert.equal(loaded.view.indexDir, join(project, ".repohive", "index"));
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});

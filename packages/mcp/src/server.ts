@@ -53,8 +53,9 @@ usage: repohive-mcp [[--index] <path>]
 edges.json, metadata.json) or a project directory that holds .repohive/index/.
 The index directory wins when both match. A path argument wins over
 REPOHIVE_INDEX; with neither, the working directory is read as <path>. The
-choice is made once, at startup. Relative paths resolve against the working
-directory; prefer an absolute path in MCP client configuration.
+path is chosen once, at startup. Relative paths resolve against the working
+directory; prefer an absolute path in MCP client configuration. Re-indexing
+into the same place is picked up on the next call, with no restart.
 
   -h, --help   print this help and exit
   --version    print the version and exit`;
