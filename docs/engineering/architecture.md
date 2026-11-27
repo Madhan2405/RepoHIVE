@@ -20,6 +20,15 @@ Java repo  →  [parse]  →  graph.json  →  [group]  →  index/*.json  →  
 discarded. Our stitcher resolves cross-file references and emits the graph. **ASTs are never
 persisted.** `graph.json` is the artifact.
 
+**Spring injection** adds edges that syntax alone does not record (`parser/src/spring-wiring.ts`): one from
+the injecting file to each class the container would inject, read from stereotype, `@Bean`, `@Autowired`,
+`@Inject` and `@Resource` annotations. Deciding needs the whole project, so workers resolve each file's
+facts and the main thread matches them, independently of order. An added edge counts one `sharedTypeCount`
+per injection point; an edge the source already records is left unchanged. Bean names are matched first;
+by type, `@Primary` and then the member name break a tie, and an ambiguous injection adds nothing. Test
+beans (`src/test/`) are not wired into other code. **Not followed:** XML and reflective wiring, custom
+meta-annotations, bean names given through constants.
+
 `group` internals: ingest → dependency strengths → region identification → structural-quality
 assessment → adaptive preserve-vs-reconstruct construction → hierarchy assembly → metadata.
 

@@ -469,8 +469,12 @@ classes those files declare and adds their users. This follows recorded edges an
 an **upper bound**: a file using a class does not mean a change to that class changes what the file offers
 others.
 
-**What it cannot see.** Only dependencies visible in Java source are recorded. Wiring through XML,
-reflection or strings is missing, so the result can be short.
+**What it cannot see.** Only dependencies visible in Java source are recorded. Spring annotation injection
+is followed, from the injecting file to the implementation; wiring through XML, reflection or strings is
+not. The parser also misses some syntax, notably class literals in annotation arguments
+(`targetEntity = X.class`) and static member access through a type name (`X.VALUE`). So the result can be
+short: on BroadleafCommerce, about 3% of a text-based count of references was missing. A file that
+inherits an injected field is reached at depth 2, through the class declaring the field.
 
 Input:
 
