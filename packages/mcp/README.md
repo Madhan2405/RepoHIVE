@@ -8,7 +8,7 @@ structural-quality scores and confidence.
 
 This is an ecosystem package: it imports `@repohive/core` (whose `parseIndex` is the single definition of
 a valid index) and `@repohive/shared`. Engine packages never import from it. It spawns no subprocess and
-does not depend on the CLI.
+does not depend on the CLI. Beyond the index it reads only what [freshness](#freshness) needs.
 
 ## What it is, and what it is not
 
@@ -141,7 +141,7 @@ If Claude Desktop cannot find `node` or `npx`, give the absolute path to it as t
 ### Cursor
 
 Put `.cursor/mcp.json` in the project. Cursor replaces `${workspaceFolder}` with the folder that holds
-that file. Index the project before Cursor starts the server (see [Launch](#launch)).
+that file. The project can be indexed after the server has started (see [Launch](#launch)).
 
 ```json
 {
@@ -193,47 +193,82 @@ path, from any of the three, may be:
 1. an **index directory** (it holds `hierarchy.json`), or
 2. a **project directory** (it holds `.repohive/index/hierarchy.json`).
 
-The index directory wins when both match. The choice is made once, at startup, and one line on stderr
-says which directory was chosen and where the path came from. Hosts that start stdio servers in the
+The index directory wins when both match. The path is chosen once, at startup, and one line on stderr says
+which directory it resolved to and where the path came from. Hosts that start stdio servers in the
 project directory therefore need no arguments.
 
-When neither matches at startup:
-
-- the working directory is read as a project, so `<cwd>/.repohive/index` is served as soon as it is
-  written;
-- a path you gave is kept as given and read as an index directory. If it was a project that had never been
-  indexed, restart the server after indexing it.
+Which of the two the path is gets looked up again on every call, so a project that was never indexed when
+the server started is served as soon as it is, with no restart. A working directory is always read as a
+project.
 
 **One index per server process, by design.** An agent host configures MCP servers per project, so the
 index is launch configuration, not a per-call argument. That keeps every tool call free of repeated path
-arguments and means a tool call can never steer the process into reading arbitrary filesystem paths: the
-process only ever reads the directory it was launched with. Serving several repositories means launching
+arguments and means a tool call can never steer the process into reading arbitrary filesystem paths: what
+the process reads follows from the path it was launched with. Serving several repositories means launching
 several entries. A multi-index registry is a hosted-deployment concern, deliberately out of v1.
 
 A missing or invalid index at launch is a warning, not a crash: every tool call reports the same specific
-error (with the pipeline commands to fix it) until a valid index appears. Loads are cached against a
-size+mtime signature of the five files, so re-running the pipeline into the same directory is picked up
-on the next tool call — a long-lived server never serves a stale index.
+error (with the pipeline commands to fix it) until a valid index appears.
 
 Diagnostics go to stderr; stdout carries only the protocol. `--help` and `--version` are the exception: they
 print to stdout and exit without starting the server. An unknown flag exits with code 2.
 
+## Freshness
+
+**Re-indexing needs no restart.** Loads are cached against a size+mtime signature of the five files, so
+re-running the pipeline into the same directory is picked up on the next tool call.
+
+**The server does not re-index.** Edits made after the last run are not in the results until the pipeline
+runs again. So that an agent can judge this, every successful result starts with a stamp:
+
+```ts
+index: {
+  builtAt: string;             // when metadata.json was written (UTC, ISO 8601)
+  headAtBuild: string | null;  // commit checked out at that time, 12 characters
+  head: string | null;         // commit checked out now
+}
+```
+
+The index records neither a time nor a commit (identical input must give identical bytes), so both come
+from outside it:
+
+- `builtAt` is the file's modification time. Copying an index without preserving times moves it.
+- The commits come from git's HEAD reflog, read as a file. `headAtBuild` does not say whether the index
+  also holds uncommitted changes.
+- Both commits are `null` unless the index sits at `<project>/index` or `<project>/.repohive/index`, that
+  project holds the indexed files, and it is in a git checkout with a reflog. `headAtBuild` alone is
+  `null` when the reflog starts after the build.
+
 ## The tools
 
 Six tools, each annotated read-only, non-destructive, idempotent and closed-world. At initialisation the
-server also sends short `instructions` that tell the agent which tool to use when. Every output is JSON in the result's text content. All id lists are canonically ordered
-(ascending id), page/truncation cuts happen on that canonical order with explicit `truncated` flags and
-totals, and identical index input yields byte-identical output.
+server also sends short `instructions` that tell the agent which tool to use when. Every output is JSON
+without indentation in the result's text content. All id lists are canonically ordered (ascending id), and
+page/truncation cuts happen on that canonical order with explicit `truncated` flags and totals. The same
+index, modification time and checkout give byte-identical output.
 
-**Result size.** With default limits, results stayed under 40,000 characters on a repository of about
-30,000 nodes. At larger limits, a page of `hierarchy_at_level` or `region_decisions` also ends at 90,000
-characters, so `returned` can be less than `limit`: while `truncated` is true, call again with
-`offset + returned`. The other tools are bounded by their limits only; `find_node`, `node_details` and
-`blast_radius` have no offset.
+**Result size.** One result carries at most 30,000 characters, plus the `index` stamp, whatever `limit`
+asks for. A client may not pass a larger result to the model: in a test on 2026-11-27, Claude Code 2.1.332
+with its default settings delivered results of up to 36,000 characters whole, but saved results of 52,000
+characters and more to a file instead. A page cut for size returns fewer than `limit`: while a list is
+truncated, call again with the offset plus the returned count. Defaults are smaller still (15 to 25
+entries), enough to answer a first question.
 
-**Prefer the default limits.** A client may not pass a larger result to the model. In a test on
-2026-11-27, Claude Code 2.1.332 with its default settings delivered results of up to 36,000 characters
-whole, but saved results of 52,000 characters and more to a file instead.
+**Records do not repeat themselves.** Output carries nothing derivable from the rest of the record:
+
+- A node's **kind** is its id prefix: `file:`, `class:`, `func:`, `g_` (group), `r_` (repository).
+- A **file's name and directory** are in its id. A class or function names its file in `definedInFile`.
+- A **group** is labelled by its region id. Where a node is only named in passing (ancestors, children,
+  containing groups), the record is a `NodeRef`:
+
+```ts
+// NodeRef
+{
+  id: string;
+  regionId?: string | null;  // groups only; null = no region provenance recorded
+  name?: string | null;      // groups with a null regionId: derived label, null = nothing derivable
+}
+```
 
 On failure a tool returns `isError: true` with a message that names the problem and the tool to try
 instead (unknown ids point at `find_node`, missing indexes at the pipeline commands).
@@ -282,7 +317,7 @@ Input:
 {
   level: number;    // integer >= 0; out of range fails naming the valid range
   offset?: number;  // integer >= 0, default 0
-  limit?: number;   // integer 1..500, default 30
+  limit?: number;   // integer 1..500, default 15
 }
 ```
 
@@ -295,14 +330,10 @@ Input:
   truncated: boolean;
   nodes: Array<{
     id: string;
-    kind: "repository" | "group" | "file" | "class" | "function";
-    name: string | null;               // derived display aid, never an identity; null = nothing derivable
     parentId: string | null;           // null only on the repository node
     childCount: number;
     descendantFileCount: number;       // count of file-kind descendants (a file counts itself)
     packagePrefix: string | null;      // groups: derived common package prefix (may be ""); null otherwise
-    packagePath: string | null;        // leaves: declared Java package; null = contract omission or non-leaf
-    directoryPath: string | null;      // leaves: "" is a real value (project root); null = non-leaf
     definedInFile: string | null;      // class/function: the declaring file node
     region: { regionId: string; ordinal: number } | null;  // engine-recorded provenance; null = none recorded
     decision: {                        // joined via regionId; null = no provenance or no recorded decision
@@ -329,6 +360,7 @@ Input:
 {
   query: string;    // non-empty substring
   kind?: "file" | "class" | "function" | "group" | "repository";
+  offset?: number;  // integer >= 0, default 0
   limit?: number;   // integer 1..100, default 20
 }
 ```
@@ -337,16 +369,15 @@ Input:
 {
   query: string;
   totalMatches: number;
+  offset: number;
   returned: number;
   truncated: boolean;
   matches: Array<{
     id: string;
-    kind: "repository" | "group" | "file" | "class" | "function";
     level: number;
-    name: string | null;
     matchedOn: "id" | "packagePath" | "directoryPath" | "packagePrefix" | "regionId";
-    packagePath: string | null;
-    directoryPath: string | null;
+    name?: string | null;              // groups without a region only
+    definedInFile: string | null;      // class/function: the declaring file node
     region: { regionId: string; ordinal: number } | null;
   }>;
 }
@@ -367,28 +398,27 @@ Input:
 ```ts
 {
   nodeId: string;      // exact id, from find_node or hierarchy_at_level
-  edgeLimit?: number;  // integer 1..500 per direction, default 100
+  edgeOffset?: number; // integer >= 0, edges skipped in each direction, default 0
+  edgeLimit?: number;  // integer 1..500 per direction, default 25
 }
 ```
 
 ```ts
 {
   id: string;
-  kind: "repository" | "group" | "file" | "class" | "function";
   level: number;
-  name: string | null;
-  parentId: string | null;
-  ancestors: Array<{ id: string; kind: string; level: number; name: string | null }>; // root first
+  ancestors: NodeRef[];                // root first, one per level; the last is the parent
   childCount: number;
   childrenTruncated: boolean;          // children list is capped at 50
-  children: Array<{ id: string; kind: string; name: string | null }>;
+  children: NodeRef[];
   descendantFileCount: number;
-  packagePrefix: string | null;
-  packagePath: string | null;
-  directoryPath: string | null;
+  packagePrefix: string | null;        // groups only
+  packagePath: string | null;          // leaves: declared Java package
   definedInFile: string | null;
   region: { regionId: string; ordinal: number } | null;
   decision: DecisionRecord | null;     // full record (see region_decisions); groups with provenance only
+  edgeOffset: number;
+  edgesReturned: number;               // most edges any direction returned; add it to edgeOffset to go on
   // Leaf kinds (file/class/function) carry leaf edges; both null on group/repository nodes:
   dependencies: { total: number; truncated: boolean;
                   edges: Array<{ target: string; importFrequency: number; methodCallFrequency: number;
@@ -396,11 +426,11 @@ Input:
   dependents:   { total: number; truncated: boolean;
                   edges: Array<{ source: string; importFrequency: number; methodCallFrequency: number;
                                  sharedTypeCount: number; strength: number }> } | null;
-  // Group kind carries aggregated same-level cross-group edges; both null on other kinds:
+  // Group kind carries aggregated cross-group edges to groups of its level; both null on other kinds:
   groupDependencies: { total: number; truncated: boolean;
-                       edges: Array<{ target: string; level: number; weight: number }> } | null;
+                       edges: Array<{ target: string; weight: number }> } | null;
   groupDependents:   { total: number; truncated: boolean;
-                       edges: Array<{ source: string; level: number; weight: number }> } | null;
+                       edges: Array<{ source: string; weight: number }> } | null;
 }
 ```
 
@@ -421,7 +451,8 @@ Input:
 ```ts
 {
   nodeId: string;   // exact id of the entity about to change
-  limit?: number;   // integer 1..2000 per list, default 100
+  offset?: number;  // integer >= 0, entries skipped in each list, default 0
+  limit?: number;   // integer 1..2000 per list, default 25
 }
 ```
 
@@ -430,10 +461,12 @@ Input:
   nodeId: string;
   impactedNodeCount: number;           // includes the queried node itself (engine semantics)
   kindBreakdown: { repository: number; group: number; file: number; class: number; function: number };
-  impactedNodes: string[];             // canonical order, first `limit`
+  offset: number;
+  returned: number;                    // most entries either list returned; add it to offset to go on
+  impactedNodes: string[];             // canonical order
   truncated: boolean;
   containingGroupCount: number;
-  containingGroups: Array<{ id: string; name: string | null; regionId: string | null }>;
+  containingGroups: NodeRef[];
   containingGroupsTruncated: boolean;
 }
 ```
@@ -457,7 +490,7 @@ Input (all optional; filters compose):
   regionId?: string;    // exact region id, e.g. "pkg:com.example.orders"; unknown ids fail with guidance
   groupId?: string;     // the one decision that produced this group node (exact regionId join)
   offset?: number;      // integer >= 0, default 0
-  limit?: number;       // integer 1..500, default 40
+  limit?: number;       // integer 1..500, default 20
 }
 ```
 
@@ -478,7 +511,6 @@ Input (all optional; filters compose):
 // DecisionRecord — the recorded fields verbatim, plus the labelled derivations:
 {
   regionId: string;                    // "pkg:<package>" or "dir:<directory>"
-  displayName: string;                 // regionId without its scheme prefix (display aid)
   assessed: boolean;                   // derived; see "Decision honesty"
   cohesion: number;
   coupling: number;
@@ -539,7 +571,7 @@ The rules the viewer's `Zoom_Map_Adapter` established bind this server too:
 - **Exact joins only.** A group joins its decision through the engine-recorded `regionId` (and a
   decision names its groups through `groupIds`). Path and package-prefix heuristics are never used for
   joins — such a heuristic existed once in the viewer and was removed. The only prefix-derived values are
-  labelled display aids (`name`, `packagePrefix`, `displayName`), and they are never used as identities.
+  labelled display aids (`name`, `packagePrefix`), and they are never used as identities.
 - **Provenance lives where the engine put it.** Group provenance (`regionId`, `ordinal`) is emitted in
   `nodes.json`, not `hierarchy.json` (which holds only the tree). The `Hierarchy` this server works over
   is the **assembled** view returned by `parseIndex()` across all five files — `leafAttributes`,
@@ -547,8 +579,8 @@ The rules the viewer's `Zoom_Map_Adapter` established bind this server too:
   on disk. A group without `regionId` is either a repository fan-out wrapper (belongs to no region by
   construction) or from an index that predates provenance emission; tools say which rather than guessing.
 - **Canonical order everywhere.** Id lists ascend; regions sort by regionId; truncation cuts the
-  canonical order under an explicit limit with a `truncated` flag. Identical index input produces
-  byte-identical tool output.
+  canonical order under an explicit limit with a `truncated` flag. Apart from the `index` stamp, identical
+  index input produces byte-identical tool output.
 
 ## What v1 deliberately does not do
 
