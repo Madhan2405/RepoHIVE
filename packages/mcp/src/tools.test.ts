@@ -393,6 +393,30 @@ test("blast_radius reads a file as the classes it declares, and a group as its f
   assert.equal(repository.affectedFileCount, 0, "nothing is outside the repository");
 });
 
+test("a class can be named without its source root, and a file by its path", () => {
+  const id = "class:src|com.example.service.UserService";
+  const expected = expectOk(blastRadius(view, { nodeId: id }));
+  for (const given of ["class:com.example.service.UserService", "com.example.service.UserService"]) {
+    assert.deepEqual(expectOk(blastRadius(view, { nodeId: given })), expected, given);
+    assert.equal(expectOk(nodeDetails(view, { nodeId: given })).id, id, given);
+  }
+  assert.equal(expectOk(nodeDetails(view, { nodeId: "Bootstrap.java" })).id, "file:Bootstrap.java");
+  // Part of a name is not a name.
+  assert.match(expectFail(blastRadius(view, { nodeId: "UserService" })), /node not found/);
+});
+
+test("a name declared under two source roots lists both instead of choosing", () => {
+  const { hierarchy, metadata } = view;
+  const original = "class:src|com.example.service.UserService";
+  const copy = "class:other|com.example.service.UserService";
+  const nodes = new Map(hierarchy.nodes);
+  nodes.set(copy, { ...nodes.get(original)!, id: copy });
+  const doubled = buildIndexView(FIXTURE_INDEX_DIR, { hierarchy: { ...hierarchy, nodes }, metadata });
+  const message = expectFail(blastRadius(doubled, { nodeId: "com.example.service.UserService" }));
+  assert.match(message, /more than one source root/);
+  assert.ok(message.includes(original) && message.includes(copy));
+});
+
 test("blast_radius fails usefully on functions and unknown ids", () => {
   const method = [...view.hierarchy.nodes.values()].find((node) => node.kind === "function")!;
   const message = expectFail(blastRadius(view, { nodeId: method.id }));

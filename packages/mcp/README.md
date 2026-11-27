@@ -275,6 +275,11 @@ entries), enough to answer a first question.
 }
 ```
 
+**Naming a node.** `node_details` and `blast_radius` take an id, and also what someone reading the code
+would write: a class's qualified name, a class id without its source-root scope (in a multi-module project
+the id is `class:<source root>|<name>`, which cannot be guessed), or a file path without `file:`. Only an
+exact, single match counts; a name declared under two source roots fails and lists both.
+
 On failure a tool returns `isError: true` with a message that names the problem and the tool to try
 instead (unknown ids point at `find_node`, missing indexes at the pipeline commands).
 
@@ -405,7 +410,7 @@ Input:
 
 ```ts
 {
-  nodeId: string;      // exact id, from find_node or hierarchy_at_level
+  nodeId: string;      // id, class qualified name or file path (see "Naming a node")
   edgeOffset?: number; // integer >= 0, edges skipped in each direction, default 0
   edgeLimit?: number;  // integer 1..500 per direction, default 25
 }
@@ -471,7 +476,7 @@ Input:
 
 ```ts
 {
-  nodeId: string;               // class, file or group id
+  nodeId: string;               // class qualified name or id, file path, or group id
   depth?: number;               // integer 1..10, default 1
   detail?: "summary" | "full";  // default "summary"
   offset?: number;              // integer >= 0, entries skipped in each list, default 0

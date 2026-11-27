@@ -68,9 +68,9 @@ const INSTRUCTIONS = [
     "(repository, groups, files, classes, functions) and served as recorded.",
   "Use it for impact (what depends on this), architecture and grouping questions; to find where " +
     "something is defined, or to search or read code, use your own search and file tools instead.",
-  "For impact, pass blast_radius a class or file id, from find_node if you need it (ids are file:<path>, " +
-    "class:<name>, func:, g_ for a group, r_ for the repository); node_details gives one node's direct " +
-    "dependencies.",
+  "For impact, pass blast_radius a class's qualified name or a file path (other ids come from " +
+    "find_node: file:, class:, func:, g_ for a group, r_ for the repository); node_details gives one " +
+    "node's direct dependencies.",
   "For architecture, call repository_overview, then hierarchy_at_level from level 1.",
   "Each result's index field says when the index was built, so it does not reflect edits made after that.",
   "Quote preserve/reconstruct decisions only through region_decisions, and read its assessed field " +
@@ -277,7 +277,10 @@ export function buildServer(store: IndexStore): McpServer {
         "edgeOffset + edgesReturned. For what depends on a node, use blast_radius.",
       annotations: READ_ONLY,
       inputSchema: {
-        nodeId: z.string().min(1).describe("Exact node id (from find_node or hierarchy_at_level)"),
+        nodeId: z
+          .string()
+          .min(1)
+          .describe("Node id (from find_node or hierarchy_at_level), class qualified name or file path"),
         edgeOffset: z
           .number()
           .int()
@@ -309,7 +312,10 @@ export function buildServer(store: IndexStore): McpServer {
         "source: wiring by XML, reflection or strings is not included.",
       annotations: READ_ONLY,
       inputSchema: {
-        nodeId: z.string().min(1).describe("Class, file or group id about to change"),
+        nodeId: z
+          .string()
+          .min(1)
+          .describe("What is about to change: a class's qualified name or id, a file path, or a group id"),
         depth: z
           .number()
           .int()

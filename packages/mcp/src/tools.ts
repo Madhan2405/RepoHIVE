@@ -79,6 +79,31 @@ function fitPage<R>(count: number, resultOf: (size: number) => R): R {
   return resultOf(low);
 }
 
+/**
+ * The node a caller means by `given`: its id, or what someone reading the code
+ * would write for it - a class's qualified name or id without the source-root
+ * scope, or a file's path without "file:". Only an exact, single match counts.
+ */
+function lookUp(view: IndexView, given: string): ToolResult<HierarchyNode> {
+  const nodeId = given.trim();
+  if (nodeId.length === 0) return fail(`nodeId must be a non-empty string. ${ID_SHAPE_HINT}`);
+  const { nodes } = view.hierarchy;
+  const forms = [nodeId, `class:${nodeId}`, `file:${nodeId}`];
+  for (const form of forms) {
+    const exact = nodes.get(form);
+    if (exact !== undefined) return ok(exact);
+    const scoped = view.scopedIdsOf.get(form) ?? [];
+    if (scoped.length === 1) return ok(nodes.get(scoped[0]!)!);
+    if (scoped.length > 1) {
+      return fail(
+        `"${nodeId}" is declared in more than one source root. Pass one of: ` +
+          scoped.map((id) => `"${id}"`).join(", "),
+      );
+    }
+  }
+  return fail(`node not found: "${nodeId}". ${ID_SHAPE_HINT}`);
+}
+
 const ID_SHAPE_HINT =
   'Node ids look like "file:src/main/java/com/example/UserService.java", ' +
   '"class:com.example.UserService", "func:com.example.UserService#save(...)" ' +
@@ -511,12 +536,9 @@ export function nodeDetails(view: IndexView, input: NodeDetailsInput): ToolResul
     checkBounds("edgeLimit", input.edgeLimit, LIMITS.detailEdges.max) ??
     checkOffset(input.edgeOffset, "edgeOffset");
   if (boundsError !== null) return fail(boundsError);
-  const nodeId = input.nodeId.trim();
-  if (nodeId.length === 0) return fail(`nodeId must be a non-empty string. ${ID_SHAPE_HINT}`);
-  const node = view.hierarchy.nodes.get(nodeId);
-  if (node === undefined) {
-    return fail(`node not found: "${nodeId}". ${ID_SHAPE_HINT}`);
-  }
+  const found = lookUp(view, input.nodeId);
+  if (!found.ok) return found;
+  const node = found.value;
   const edgeLimit = input.edgeLimit ?? LIMITS.detailEdges.default;
   const edgeOffset = input.edgeOffset ?? 0;
 
@@ -725,10 +747,10 @@ export function blastRadius(view: IndexView, input: BlastRadiusInput): ToolResul
     checkBounds("depth", input.depth, LIMITS.blastDepth.max) ??
     checkOffset(input.offset);
   if (boundsError !== null) return fail(boundsError);
-  const nodeId = input.nodeId.trim();
-  if (nodeId.length === 0) return fail(`nodeId must be a non-empty string. ${ID_SHAPE_HINT}`);
-  const node = view.hierarchy.nodes.get(nodeId);
-  if (node === undefined) return fail(`node not found: "${nodeId}". ${ID_SHAPE_HINT}`);
+  const found = lookUp(view, input.nodeId);
+  if (!found.ok) return found;
+  const node = found.value;
+  const nodeId = node.id;
   const declaredIn = view.hierarchy.leafAttributes.get(node.id)?.definedInFile;
   if (node.kind === "function") {
     return fail(

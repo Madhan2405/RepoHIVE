@@ -106,6 +106,8 @@ export interface IndexView {
   dependentsOf: Map<NodeId, LeafEdge[]>;
   /** Outgoing cross-group edges by source group id, sorted by target id. */
   groupDependenciesOf: Map<NodeId, CrossGroupEdge[]>;
+  /** Source-root-scoped class and function ids by their form without the scope, ascending. */
+  scopedIdsOf: Map<string, NodeId[]>;
   /** Class ids by the file declaring them, ascending. */
   classesByFile: Map<NodeId, NodeId[]>;
   /** Incoming cross-group edges by target group id, sorted by source id. */
@@ -266,6 +268,17 @@ export function buildIndexView(
   }
   for (const list of classesByFile.values()) list.sort(compareIds);
 
+  const scopedIdsOf = new Map<string, NodeId[]>();
+  for (const node of nodes.values()) {
+    if (node.kind !== "class" && node.kind !== "function") continue;
+    const plain = node.id.replace(/^(class|func):[^|(]*\|/, "$1:");
+    if (plain === node.id) continue;
+    const list = scopedIdsOf.get(plain);
+    if (list) list.push(node.id);
+    else scopedIdsOf.set(plain, [node.id]);
+  }
+  for (const list of scopedIdsOf.values()) list.sort(compareIds);
+
   const nodeKindCounts: Record<NodeKind, number> = {
     repository: 0,
     group: 0,
@@ -287,6 +300,7 @@ export function buildIndexView(
     hierarchy,
     metadata,
     classesByFile,
+    scopedIdsOf,
     decisionsByRegion,
     decisionsSorted,
     dependenciesOf,
