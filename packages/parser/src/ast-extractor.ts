@@ -52,6 +52,7 @@ import { Language, Parser, type Node } from "web-tree-sitter";
 import type { GraphNode, NodeId } from "@repohive/shared";
 import { buildClassFqn, buildClassId, buildFileId, buildFunctionId } from "./ids.js";
 import { deriveSourceRoot } from "./source-root.js";
+import { collectWiring } from "./spring-wiring.js";
 import { makeError, type ParseErrorCollector } from "./errors.js";
 import type { CollectedFile, ExtractionResult, RawReference } from "./types.js";
 
@@ -850,6 +851,7 @@ function extractFromRoot(root: Node, file: CollectedFile): ExtractionResult {
     nodes: [...nodesById.values()],
     references: [...collectReferences(root, fileId), ...collectTypeReferences(root, fileId)],
     packagePath,
+    wiring: collectWiring(root, packagePath, sourceRoot, fileId),
   };
 }
 

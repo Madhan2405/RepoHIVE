@@ -81,6 +81,11 @@ export interface StitchedPayload {
   edges: Int32Array;
   /** Cross-source-root ambiguities this worker's files hit. */
   ambiguities: number;
+  /**
+   * This worker's files' wiring facts with names resolved, as JSON: one string,
+   * so no object graph is cloned.
+   */
+  wiring: string;
 }
 
 export type FromWorker =

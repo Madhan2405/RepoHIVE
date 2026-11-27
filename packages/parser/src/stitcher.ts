@@ -273,25 +273,20 @@ function resolveEndpoints(
   return { source, target };
 }
 
-/**
- * Resolve `references` into the de-duplicated directed edge set (R5, and the
- * `importFrequency` accumulation seam for R6).
- *
- * @see Stitcher.stitch
- */
-export function stitch(
-  nodes: GraphNode[],
-  references: RawReference[],
-  symbols: SymbolTable,
-  onAmbiguity?: AmbiguitySink,
-  knownKinds?: KindLookup,
-): DependencyEdge[] {
-  const nodesById = new Map<NodeId, GraphNode>();
-  for (const node of nodes) {
-    nodesById.set(node.id, node);
-  }
-  const kindOf: KindLookup = (id) => nodesById.get(id)?.kind ?? knownKinds?.(id);
+/** How one file's imports let its simple names resolve. */
+type FileImportIndex = {
+  singleTypeImports: Map<string, string>;
+  wildcardPackages: string[];
+};
 
+/** Every file's imports, and the file each node belongs to. */
+function indexImports(
+  nodesById: Map<NodeId, GraphNode>,
+  references: readonly RawReference[],
+): {
+  fileImportIndex: Map<NodeId, FileImportIndex>;
+  owningFileId: (nodeId: NodeId) => NodeId | null;
+} {
   // -------------------------------------------------------------------------
   // Gap 1c: pre-pass - build a per-file import index so simple type names can
   // be resolved via JLS precedence (single-type import → same package → wildcard).
@@ -303,10 +298,6 @@ export function stitch(
   // Only import references are processed; type-use references carry simple names
   // that are already the resolution target, not the source of resolution context.
   // -------------------------------------------------------------------------
-  type FileImportIndex = {
-    singleTypeImports: Map<string, string>;
-    wildcardPackages: string[];
-  };
   const fileImportIndex = new Map<NodeId, FileImportIndex>();
 
   /** Get or create the import index entry for a file node id. */
@@ -368,6 +359,63 @@ export function stitch(
   for (const idx of fileImportIndex.values()) {
     idx.wildcardPackages.sort();
   }
+
+  return { fileImportIndex, owningFileId };
+}
+
+/**
+ * Resolve a type name written in a file to the class it names, by the same rules
+ * as a reference from that file: `undefined` when it names nothing in the
+ * project. `nodes` and `references` are the files' own, as for {@link stitch}.
+ */
+export function createTypeResolver(
+  nodes: GraphNode[],
+  references: RawReference[],
+  symbols: SymbolTable,
+  knownKinds?: KindLookup,
+): (fileId: NodeId, typeName: string) => NodeId | undefined {
+  const nodesById = new Map<NodeId, GraphNode>(nodes.map((node) => [node.id, node]));
+  const kindOf: KindLookup = (id) => nodesById.get(id)?.kind ?? knownKinds?.(id);
+  const { fileImportIndex } = indexImports(nodesById, references);
+  return (fileId, typeName) => {
+    const packagePath = nodesById.get(fileId)?.packagePath ?? "";
+    const imports = fileImportIndex.get(fileId);
+    const endpoints = resolveEndpoints(
+      { fromNodeId: fileId, targetName: typeName, kind: "type-use" },
+      nodesById,
+      kindOf,
+      symbols,
+      imports?.singleTypeImports ?? new Map(),
+      imports?.wildcardPackages ?? [],
+      packagePath,
+      deriveSourceRoot(fileId.slice(FILE_ID_PREFIX.length), packagePath),
+      fileId,
+      undefined,
+    );
+    return endpoints !== null && kindOf(endpoints.target) === "class" ? endpoints.target : undefined;
+  };
+}
+
+/**
+ * Resolve `references` into the de-duplicated directed edge set (R5, and the
+ * `importFrequency` accumulation seam for R6).
+ *
+ * @see Stitcher.stitch
+ */
+export function stitch(
+  nodes: GraphNode[],
+  references: RawReference[],
+  symbols: SymbolTable,
+  onAmbiguity?: AmbiguitySink,
+  knownKinds?: KindLookup,
+): DependencyEdge[] {
+  const nodesById = new Map<NodeId, GraphNode>();
+  for (const node of nodes) {
+    nodesById.set(node.id, node);
+  }
+  const kindOf: KindLookup = (id) => nodesById.get(id)?.kind ?? knownKinds?.(id);
+
+  const { fileImportIndex, owningFileId } = indexImports(nodesById, references);
 
   // De-duplication + frequency accumulation keyed by (source, target): parallel
   // references between the same ordered pair collapse into one edge (R5.3).

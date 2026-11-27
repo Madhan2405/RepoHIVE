@@ -8,6 +8,7 @@
  */
 
 import type { GraphNode, NodeId } from "@repohive/shared";
+import type { TypeWiring } from "./spring-wiring.js";
 
 /**
  * A Java source file discovered by the `SourceFileCollector` (R2).
@@ -55,6 +56,8 @@ export interface ExtractionResult {
   references: RawReference[];
   /** The file's declared dotted package, or `""` for the default package. */
   packagePath: string;
+  /** What the file declares about dependency injection (`spring-wiring.ts`). */
+  wiring?: TypeWiring[];
 }
 
 /**

@@ -36,7 +36,8 @@ import {
   type ToWorker,
 } from "./extraction-protocol.js";
 import { StringTableBuilder } from "./string-table.js";
-import { stitch } from "./stitcher.js";
+import { resolveWiringNames, type TypeWiring } from "./spring-wiring.js";
+import { createTypeResolver, stitch } from "./stitcher.js";
 import { buildSymbolTableFromEntries, symbolEntryOf, type SymbolEntry } from "./symbol-table.js";
 import type { RawReference } from "./types.js";
 
@@ -55,6 +56,7 @@ interface Extracted {
   nodes: GraphNode[];
   entries: SymbolEntry[];
   references: RawReference[];
+  wiring: TypeWiring[];
 }
 
 /** Decode bytes exactly as `readFile(path, "utf8")` does (a byte-order mark is kept). */
@@ -90,6 +92,7 @@ async function main(): Promise<void> {
         nodes: extraction.nodes,
         entries,
         references: extraction.references,
+        wiring: extraction.wiring ?? [],
       });
     }
     send({ type: "extracted", fileIndex: message.fileIndex, errors: errors.errors() as ParseError[] });
@@ -163,8 +166,18 @@ async function main(): Promise<void> {
       },
       (id) => symbols.kindOf(id),
     );
+    const resolve = createTypeResolver(nodes, references, symbols, (id) => symbols.kindOf(id));
+    const wiring = resolveWiringNames(
+      kept.flatMap((file) => file.wiring),
+      resolve,
+    );
     const encoded = encodeEdges(edges);
-    const result: StitchedPayload = { strings: encoded.strings, edges: encoded.records, ambiguities };
+    const result: StitchedPayload = {
+      strings: encoded.strings,
+      edges: encoded.records,
+      ambiguities,
+      wiring: JSON.stringify(wiring),
+    };
     send({ type: "stitched", result }, [
       encoded.strings.bytes.buffer,
       encoded.strings.offsets.buffer,
