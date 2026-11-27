@@ -37,6 +37,7 @@ export type {
   LevelNode,
   MatchedField,
   NodeDetails,
+  NodeRef,
   NodeDetailsInput,
   RegionDecisionsInput,
   RegionDecisionsResult,

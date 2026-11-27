@@ -65,7 +65,8 @@ const INSTRUCTIONS = [
     "hierarchy (repository, groups, files, classes, functions), served as recorded with nothing recomputed.",
   "Call repository_overview first, then read the architecture one level at a time with " +
     "hierarchy_at_level, starting at level 1.",
-  "Map paths, class names and package names to node ids with find_node.",
+  "Map paths, class names and package names to node ids with find_node; an id's prefix is its kind " +
+    "(file:, class:, func:, g_ for a group, r_ for the repository).",
   "Use node_details for a node's direct dependencies and blast_radius before editing.",
   "Dependency edges run from a file to a class it uses, so to learn what depends on a file, ask " +
     "about the classes it defines (its children).",
@@ -211,7 +212,8 @@ export function buildServer(store: IndexStore): McpServer {
       description:
         "Returns the nodes at one hierarchy level in canonical order (0 = repository, 1 = top-level " +
         "architecture, deeper levels hold groups, files, classes and functions), each with its parent, " +
-        "child and file counts, region provenance and, for groups, the recorded decision. Pages with " +
+        "child and file counts, region provenance and, for groups, the recorded decision and the " +
+        "package prefix. Pages with " +
         `offset and limit (${PAGE_CUT}): while truncated is true, call again with ` +
         "offset + returned. Then call node_details on a node, or read the next level.",
       annotations: READ_ONLY,
@@ -237,7 +239,7 @@ export function buildServer(store: IndexStore): McpServer {
       description:
         "Returns the node ids matching a name you know (path, class or function name, package, region " +
         "id): case-insensitive substring over id, packagePath, directoryPath, group package prefix and " +
-        "regionId, exact id matches first. " +
+        "regionId, exact id matches first. A class or function match names its file in definedInFile. " +
         `Pages with offset and limit (${PAGE_CUT}): when truncated is true, narrow the query, set ` +
         "kind or call again with offset + returned. Pass an id to node_details or blast_radius.",
       annotations: READ_ONLY,

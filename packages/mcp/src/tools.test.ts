@@ -53,6 +53,8 @@ function assertAscending(ids: readonly string[], label: string): void {
   }
 }
 
+const kindOf = (id: string) => view.hierarchy.nodes.get(id)?.kind;
+
 // ---------------------------------------------------------------------------
 // repository_overview
 // ---------------------------------------------------------------------------
@@ -99,7 +101,7 @@ test("hierarchy_at_level 0 is exactly the repository node", () => {
   assert.equal(level0.totalAtLevel, 1);
   assert.equal(level0.nodes.length, 1);
   const root = level0.nodes[0]!;
-  assert.equal(root.kind, "repository");
+  assert.equal(kindOf(root.id), "repository");
   assert.equal(root.parentId, null);
   assert.equal(root.descendantFileCount, 5);
   assert.equal(root.decision, null);
@@ -113,7 +115,7 @@ test("hierarchy_at_level joins group decisions through regionId and flags assess
     "level 1 nodes",
   );
   for (const node of level1.nodes) {
-    if (node.kind !== "group") continue;
+    if (kindOf(node.id) !== "group") continue;
     if (node.region === null) {
       assert.equal(node.decision, null, "a group without provenance joins to no decision");
       continue;
@@ -167,7 +169,7 @@ test("find_node bridges names to ids, ranking exact id matches first", () => {
 test("find_node honours kind filter, limit and reports truncation", () => {
   const filesOnly = expectOk(findNode(view, { query: "example", kind: "file" }));
   assert.ok(filesOnly.matches.length > 0);
-  for (const match of filesOnly.matches) assert.equal(match.kind, "file");
+  for (const match of filesOnly.matches) assert.equal(kindOf(match.id), "file");
 
   const capped = expectOk(findNode(view, { query: "example", limit: 1 }));
   assert.equal(capped.returned, 1);
@@ -186,7 +188,7 @@ test("find_node matches groups through their region id", () => {
   const groups = expectOk(findNode(view, { query: "pkg:com.example.model", kind: "group" }));
   assert.ok(groups.totalMatches >= 1);
   for (const match of groups.matches) {
-    assert.equal(match.kind, "group");
+    assert.equal(kindOf(match.id), "group");
     assert.notEqual(match.region, null);
   }
 });
@@ -197,17 +199,14 @@ test("find_node matches groups through their region id", () => {
 
 test("node_details reads a file node: ancestry, children, one-hop edges", () => {
   const details = expectOk(nodeDetails(view, { nodeId: "file:Bootstrap.java" }));
-  assert.equal(details.kind, "file");
-  assert.equal(details.name, "Bootstrap.java");
   assert.equal(details.packagePath, "com.example");
-  assert.equal(details.directoryPath, "");
 
-  // Root-first ancestor chain with strictly ascending levels.
-  assert.ok(details.ancestors.length >= 1);
-  assert.equal(details.ancestors[0]!.kind, "repository");
-  for (let i = 1; i < details.ancestors.length; i++) {
-    assert.equal(details.ancestors[i]!.level, details.ancestors[i - 1]!.level + 1);
-  }
+  // Root-first ancestor chain, one per level above the node.
+  assert.equal(details.ancestors.length, details.level);
+  assert.equal(kindOf(details.ancestors[0]!.id), "repository");
+  details.ancestors.forEach((ancestor, level) => {
+    assert.equal(view.hierarchy.nodes.get(ancestor.id)?.level, level);
+  });
 
   assert.equal(details.childCount, details.children.length);
   assert.equal(details.childrenTruncated, false);
@@ -226,11 +225,11 @@ test("node_details reads a file node: ancestry, children, one-hop edges", () => 
 
 test("node_details reads a group node: full decision record, cross-group edges", () => {
   const level1 = expectOk(hierarchyAtLevel(view, { level: 1 }));
-  const group = level1.nodes.find((n) => n.kind === "group" && n.region !== null);
+  const group = level1.nodes.find((n) => kindOf(n.id) === "group" && n.region !== null);
   assert.notEqual(group, undefined, "fixture has at least one regioned group");
   const details = expectOk(nodeDetails(view, { nodeId: group!.id }));
 
-  assert.equal(details.kind, "group");
+  assert.equal(kindOf(details.id), "group");
   assert.notEqual(details.region, null);
   assert.notEqual(details.decision, null);
   assert.equal(details.decision!.regionId, details.region!.regionId);
@@ -300,6 +299,33 @@ test("blast_radius truncates deterministically and fails usefully", () => {
   assert.match(unknown, /find_node/);
 });
 
+test("records leave out what the id or the region id already says", () => {
+  const groups = [...view.hierarchy.nodes.values()].filter((node) => node.kind === "group");
+  for (const group of groups) {
+    const details = expectOk(nodeDetails(view, { nodeId: group.id }));
+    for (const ref of [...details.ancestors, ...details.children]) {
+      const node = view.hierarchy.nodes.get(ref.id)!;
+      const expected =
+        node.kind !== "group"
+          ? ["id"]
+          : node.regionId !== undefined
+            ? ["id", "regionId"]
+            : ["id", "regionId", "name"];
+      assert.deepEqual(Object.keys(ref), expected, ref.id);
+    }
+  }
+  // A class or function match still points at its file.
+  const found = expectOk(findNode(view, { query: "Bootstrap", kind: "class" }));
+  assert.equal(found.matches[0]!.definedInFile, "file:Bootstrap.java");
+  assert.deepEqual(Object.keys(found.matches[0]!), [
+    "id",
+    "level",
+    "matchedOn",
+    "definedInFile",
+    "region",
+  ]);
+});
+
 test("dependency edges run from a file to a class, as the tool descriptions say", () => {
   assert.ok(view.hierarchy.leafEdges.length > 0);
   for (const edge of view.hierarchy.leafEdges) {
@@ -355,7 +381,7 @@ test("region_decisions filters by assessed and action without breaking the frame
 
 test("region_decisions joins one group to its producing decision", () => {
   const level1 = expectOk(hierarchyAtLevel(view, { level: 1 }));
-  const group = level1.nodes.find((n) => n.kind === "group" && n.region !== null)!;
+  const group = level1.nodes.find((n) => kindOf(n.id) === "group" && n.region !== null)!;
   const result = expectOk(regionDecisions(view, { groupId: group.id }));
   assert.equal(result.totalMatching, 1);
   assert.equal(result.regions[0]!.regionId, group.region!.regionId);

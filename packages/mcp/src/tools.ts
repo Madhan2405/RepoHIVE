@@ -17,12 +17,16 @@
  *   `limit` over that canonical order with a `truncated` flag - so identical
  *   input yields identical output. Every paged list also ends early at
  *   {@link MAX_PAGE_CHARS}; offset plus the returned count says where to go on.
+ *
+ * Records carry nothing the reader can derive from the rest of them. A node's
+ * kind is its id prefix, a file's name and directory are in its path, and a
+ * group is labelled by its region id (`name` appears only where it has none).
  */
 
 import type { NodeKind } from "@repohive/shared";
 import { analyzeBlastRadius, compareIds } from "@repohive/core";
 import type { HierarchyNode, PerLevelStats, RegionDecision, RunConfiguration } from "@repohive/core";
-import { displayNameOf, isAssessed, stripRegionScheme } from "./view.js";
+import { displayNameOf, isAssessed } from "./view.js";
 import type { DecisionSummary, IndexView } from "./view.js";
 
 export type ToolResult<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -124,8 +128,6 @@ export interface DecisionBrief {
 /** The full recorded decision, verbatim plus the derived `assessed` flag. */
 export interface DecisionRecord extends DecisionBrief {
   regionId: string;
-  /** Region id without its scheme prefix - a display aid. */
-  displayName: string;
   cohesion: number;
   coupling: number;
   /** null when the run did not compute modularity. */
@@ -135,6 +137,24 @@ export interface DecisionRecord extends DecisionBrief {
   groupIds: string[] | null;
   /** Files whose nearest regioned ancestor carries this region (a count). */
   memberFileCount: number;
+}
+
+/**
+ * A node named in passing. `regionId` and `name` appear on groups only, whose
+ * ids say nothing: the region id, or, where none was recorded, an explicit null
+ * and a derived display name.
+ */
+export interface NodeRef {
+  id: string;
+  regionId?: string | null;
+  name?: string | null;
+}
+
+function nodeRefOf(view: IndexView, node: HierarchyNode): NodeRef {
+  if (node.kind !== "group") return { id: node.id };
+  return node.regionId !== undefined
+    ? { id: node.id, regionId: node.regionId }
+    : { id: node.id, regionId: null, name: displayNameOf(view, node) };
 }
 
 function regionRefOf(node: HierarchyNode): RegionRef | null {
@@ -159,7 +179,6 @@ function decisionBriefOf(view: IndexView, node: HierarchyNode): DecisionBrief | 
 function decisionRecordOf(view: IndexView, decision: RegionDecision): DecisionRecord {
   return {
     regionId: decision.regionId,
-    displayName: stripRegionScheme(decision.regionId),
     assessed: isAssessed(decision),
     cohesion: decision.cohesion,
     coupling: decision.coupling,
@@ -236,18 +255,13 @@ export function repositoryOverview(view: IndexView): ToolResult<RepositoryOvervi
 
 export interface LevelNode {
   id: string;
-  kind: NodeKind;
-  /** Derived display aid (see view.ts); null when nothing is derivable. */
-  name: string | null;
   parentId: string | null;
   childCount: number;
   /** Count of file-kind descendants (a file counts itself). */
   descendantFileCount: number;
   /** Groups: derived common package prefix of member files; null otherwise. */
   packagePrefix: string | null;
-  /** Leaf attributes; null on group/repository nodes or when the contract omitted the field. */
-  packagePath: string | null;
-  directoryPath: string | null;
+  /** Class and function nodes: the file node declaring it; null otherwise. */
   definedInFile: string | null;
   region: RegionRef | null;
   decision: DecisionBrief | null;
@@ -273,14 +287,10 @@ function levelNodeOf(view: IndexView, node: HierarchyNode): LevelNode {
   const isGroup = node.kind === "group";
   return {
     id: node.id,
-    kind: node.kind,
-    name: displayNameOf(view, node),
     parentId: node.parentId,
     childCount: node.childIds.length,
     descendantFileCount: view.descendantFileCount.get(node.id) ?? 0,
     packagePrefix: isGroup ? (view.packagePrefixOf.get(node.id) ?? "") : null,
-    packagePath: leaf?.packagePath ?? null,
-    directoryPath: leaf !== undefined ? leaf.directoryPath : null,
     definedInFile: leaf?.definedInFile ?? null,
     region: regionRefOf(node),
     decision: decisionBriefOf(view, node),
@@ -333,13 +343,13 @@ export type MatchedField = "id" | "packagePath" | "directoryPath" | "packagePref
 
 export interface FoundNode {
   id: string;
-  kind: NodeKind;
   level: number;
-  name: string | null;
   /** The first field (in the fixed order id, packagePath, directoryPath, packagePrefix, regionId) that matched. */
   matchedOn: MatchedField;
-  packagePath: string | null;
-  directoryPath: string | null;
+  /** Groups without a region only: derived display name, null when none. */
+  name?: string | null;
+  /** Class and function nodes: the file node declaring it; null otherwise. */
+  definedInFile: string | null;
   region: RegionRef | null;
 }
 
@@ -397,19 +407,16 @@ export function findNode(view: IndexView, input: FindNodeInput): ToolResult<Find
   }
   scored.sort((a, b) => a.rank - b.rank || compareIds(a.node.id, b.node.id));
 
-  const matches = scored.slice(offset, offset + limit).map(({ node, matchedOn }): FoundNode => {
-    const leaf = view.hierarchy.leafAttributes.get(node.id);
-    return {
-      id: node.id,
-      kind: node.kind,
-      level: node.level,
-      name: displayNameOf(view, node),
-      matchedOn,
-      packagePath: leaf?.packagePath ?? null,
-      directoryPath: leaf !== undefined ? leaf.directoryPath : null,
-      region: regionRefOf(node),
-    };
-  });
+  const matches = scored.slice(offset, offset + limit).map(({ node, matchedOn }): FoundNode => ({
+    id: node.id,
+    level: node.level,
+    matchedOn,
+    ...(node.kind === "group" && node.regionId === undefined
+      ? { name: displayNameOf(view, node) }
+      : {}),
+    definedInFile: view.hierarchy.leafAttributes.get(node.id)?.definedInFile ?? null,
+    region: regionRefOf(node),
+  }));
   return ok(
     fitPage(matches.length, (size) => ({
       query,
@@ -442,33 +449,28 @@ export interface LeafEdgeIn {
   strength: number;
 }
 
+/** Cross-group edges join groups of one level: the queried node's. */
 export interface GroupEdgeOut {
   target: string;
-  level: number;
   weight: number;
 }
 
 export interface GroupEdgeIn {
   source: string;
-  level: number;
   weight: number;
 }
 
 export interface NodeDetails {
   id: string;
-  kind: NodeKind;
   level: number;
-  name: string | null;
-  parentId: string | null;
-  /** Root-first ancestor chain (repository down to the direct parent). */
-  ancestors: Array<{ id: string; kind: NodeKind; level: number; name: string | null }>;
+  /** Root-first: repository down to the direct parent, one per level. */
+  ancestors: NodeRef[];
   childCount: number;
   childrenTruncated: boolean;
-  children: Array<{ id: string; kind: NodeKind; name: string | null }>;
+  children: NodeRef[];
   descendantFileCount: number;
   packagePrefix: string | null;
   packagePath: string | null;
-  directoryPath: string | null;
   definedInFile: string | null;
   region: RegionRef | null;
   /** Full recorded decision for a group with region provenance; null otherwise. */
@@ -511,23 +513,17 @@ export function nodeDetails(view: IndexView, input: NodeDetailsInput): ToolResul
   const edgeLimit = input.edgeLimit ?? LIMITS.detailEdges.default;
   const edgeOffset = input.edgeOffset ?? 0;
 
-  const ancestors: NodeDetails["ancestors"] = [];
+  const ancestors: NodeRef[] = [];
   let cursor = node.parentId !== null ? view.hierarchy.nodes.get(node.parentId) : undefined;
   while (cursor !== undefined) {
-    ancestors.push({
-      id: cursor.id,
-      kind: cursor.kind,
-      level: cursor.level,
-      name: displayNameOf(view, cursor),
-    });
+    ancestors.push(nodeRefOf(view, cursor));
     cursor = cursor.parentId !== null ? view.hierarchy.nodes.get(cursor.parentId) : undefined;
   }
   ancestors.reverse();
 
-  const children = node.childIds.slice(0, LIMITS.detailChildren.max).map((childId) => {
-    const child = view.hierarchy.nodes.get(childId)!;
-    return { id: child.id, kind: child.kind, name: displayNameOf(view, child) };
-  });
+  const children = node.childIds
+    .slice(0, LIMITS.detailChildren.max)
+    .map((childId) => nodeRefOf(view, view.hierarchy.nodes.get(childId)!));
 
   const leaf = view.hierarchy.leafAttributes.get(node.id);
   const isLeafKind = node.kind === "file" || node.kind === "class" || node.kind === "function";
@@ -562,10 +558,7 @@ export function nodeDetails(view: IndexView, input: NodeDetailsInput): ToolResul
     });
     return {
       id: node.id,
-      kind: node.kind,
       level: node.level,
-      name: displayNameOf(view, node),
-      parentId: node.parentId,
       ancestors,
       childCount: node.childIds.length,
       childrenTruncated: children.length < node.childIds.length,
@@ -573,7 +566,6 @@ export function nodeDetails(view: IndexView, input: NodeDetailsInput): ToolResul
       descendantFileCount: view.descendantFileCount.get(node.id) ?? 0,
       packagePrefix: isGroup ? (view.packagePrefixOf.get(node.id) ?? "") : null,
       packagePath: leaf?.packagePath ?? null,
-      directoryPath: leaf !== undefined ? leaf.directoryPath : null,
       definedInFile: leaf?.definedInFile ?? null,
       region: regionRefOf(node),
       decision: fullDecision !== undefined ? decisionRecordOf(view, fullDecision) : null,
@@ -586,10 +578,10 @@ export function nodeDetails(view: IndexView, input: NodeDetailsInput): ToolResul
         ? channel(incoming, (edge) => ({ source: edge.source, ...leafStrengths(edge) }))
         : null,
       groupDependencies: isGroup
-        ? channel(groupOutgoing, (edge) => ({ target: edge.target, level: edge.level, weight: edge.weight }))
+        ? channel(groupOutgoing, (edge) => ({ target: edge.target, weight: edge.weight }))
         : null,
       groupDependents: isGroup
-        ? channel(groupIncoming, (edge) => ({ source: edge.source, level: edge.level, weight: edge.weight }))
+        ? channel(groupIncoming, (edge) => ({ source: edge.source, weight: edge.weight }))
         : null,
     };
   };
@@ -611,7 +603,7 @@ export interface BlastRadiusResult {
   impactedNodes: string[];
   truncated: boolean;
   containingGroupCount: number;
-  containingGroups: Array<{ id: string; name: string | null; regionId: string | null }>;
+  containingGroups: NodeRef[];
   containingGroupsTruncated: boolean;
 }
 
@@ -662,10 +654,7 @@ export function blastRadius(view: IndexView, input: BlastRadiusInput): ToolResul
 
   const groups = groupNodes
     .slice(offset, offset + limit)
-    .map((id) => {
-      const groupNode = view.hierarchy.nodes.get(id)!;
-      return { id, name: displayNameOf(view, groupNode), regionId: groupNode.regionId ?? null };
-    });
+    .map((id) => nodeRefOf(view, view.hierarchy.nodes.get(id)!));
   const nodes = impacted.slice(offset, offset + limit);
 
   return ok(
