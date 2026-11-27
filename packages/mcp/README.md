@@ -255,7 +255,8 @@ server's instructions say so.
 **Result size.** One result carries at most 30,000 characters, plus the `index` stamp, whatever `limit`
 asks for. A client may not pass a larger result to the model: in a test on 2026-11-27, Claude Code 2.1.332
 with its default settings delivered results of up to 36,000 characters whole, but saved results of 52,000
-characters and more to a file instead. A page cut for size returns fewer than `limit`: while a list is
+characters and more to a file instead. The same day, the largest result of each of the five paged tools on
+BroadleafCommerce, about 30,000 characters, was delivered whole. A page cut for size returns fewer than `limit`: while a list is
 truncated, call again with the offset plus the returned count. Defaults are smaller still (10 to 25
 entries), enough to answer a first question.
 
