@@ -1,6 +1,6 @@
 /**
- * IndexStore - the single component of this package that touches the
- * filesystem. It loads the index through the engine's own `parseIndex`, so the
+ * IndexStore - the component of this package that reads the index (with
+ * freshness.ts, which reads when and from what it was built). It loads the index through the engine's own `parseIndex`, so the
  * MCP server and the engine agree on exactly what constitutes a valid index.
  * `parseIndex` reads one format version; there is no reader for any other.
  *
@@ -15,9 +15,14 @@
 import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describeError, INDEX_FILE_NAMES, parseIndex } from "@repohive/core";
+import { originOf, stampOf, type IndexOrigin, type IndexStamp } from "./freshness.js";
 import { buildIndexView, type IndexView } from "./view.js";
 
-export type LoadResult = { ok: true; view: IndexView } | { ok: false; message: string };
+export type LoadResult =
+  | { ok: true; view: IndexView; stamp: IndexStamp }
+  | { ok: false; message: string };
+
+type Loaded = { ok: true; view: IndexView; origin: IndexOrigin } | { ok: false; message: string };
 
 export interface IndexStore {
   readonly indexDir: string;
@@ -67,9 +72,9 @@ function signatureOf(indexDir: string): string {
 
 export function createIndexStore(dir: string): IndexStore {
   const indexDir = resolve(dir);
-  let cached: { signature: string; outcome: LoadResult } | null = null;
+  let cached: { signature: string; outcome: Loaded } | null = null;
 
-  const loadFresh = (indexDir: string): LoadResult => {
+  const loadFresh = (indexDir: string): Loaded => {
     if (!existsSync(indexDir)) {
       return {
         ok: false,
@@ -91,7 +96,12 @@ export function createIndexStore(dir: string): IndexStore {
         message: `could not load the RepoHIVE index at ${indexDir}: ${reason}. ${PIPELINE_HINT}`,
       };
     }
-    return { ok: true, view: buildIndexView(indexDir, parsed.value) };
+    const builtAtMs = statSync(join(indexDir, "metadata.json")).mtimeMs;
+    return {
+      ok: true,
+      view: buildIndexView(indexDir, parsed.value),
+      origin: originOf(indexDir, parsed.value.hierarchy, builtAtMs),
+    };
   };
 
   return {
@@ -102,7 +112,10 @@ export function createIndexStore(dir: string): IndexStore {
       if (cached === null || cached.signature !== signature) {
         cached = { signature, outcome: loadFresh(current) };
       }
-      return cached.outcome;
+      const { outcome } = cached;
+      return outcome.ok
+        ? { ok: true, view: outcome.view, stamp: stampOf(outcome.origin) }
+        : outcome;
     },
   };
 }

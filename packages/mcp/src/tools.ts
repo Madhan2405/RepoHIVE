@@ -48,7 +48,8 @@ export const LIMITS = {
 } as const;
 
 /**
- * The most text one result of a paged tool carries, whatever its `limit`. An
+ * The most text one result of a paged tool carries, whatever its `limit` (the
+ * server's short `index` stamp comes on top). An
  * agent host may not pass a larger result to the model: Claude Code delivered
  * 36,000 characters whole and saved 52,000 to a file instead (README).
  */

@@ -14,6 +14,7 @@ export { buildIndexView, displayNameOf, isAssessed, stripRegionScheme } from "./
 export type { DecisionSummary, IndexView, LeafEdge } from "./view.js";
 export { createIndexStore } from "./store.js";
 export type { IndexStore, LoadResult } from "./store.js";
+export type { IndexStamp } from "./freshness.js";
 export {
   blastRadius,
   findNode,

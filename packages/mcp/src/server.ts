@@ -6,6 +6,7 @@
  * One server serves one index, fixed at launch (`--index <path>`, a positional
  * path, the REPOHIVE_INDEX environment variable, or else the working
  * directory; a path may name the index directory or its project directory).
+ * Every result starts with an `index` stamp saying how old the index is.
  * That matches how agent hosts configure MCP servers (one entry per project),
  * keeps every tool call free of repeated path arguments, and means the process
  * can never be steered into reading arbitrary filesystem paths at tool-call
@@ -24,6 +25,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { IndexStamp } from "./freshness.js";
 import { createIndexStore, locateIndexDir, type IndexStore } from "./store.js";
 import {
   blastRadius,
@@ -68,7 +70,8 @@ const INSTRUCTIONS = [
     "hierarchy_at_level, starting at level 1.",
   "Map paths, class names and package names to node ids with find_node; an id's prefix is its kind " +
     "(file:, class:, func:, g_ for a group, r_ for the repository).",
-  "Use node_details for a node's direct dependencies and blast_radius before editing.",
+  "Use node_details for direct dependencies and blast_radius before editing; every result's index " +
+    "field says when the index was built, so it does not reflect edits made after that.",
   "Dependency edges run from a file to a class it uses, so to learn what depends on a file, ask " +
     "about the classes it defines (its children).",
   "Quote preserve/reconstruct decisions only through region_decisions, and read its assessed field " +
@@ -159,15 +162,15 @@ export function resolveIndexDirFromArgs(
 }
 
 /** Serialize a handler outcome as an MCP tool result (JSON text on success). */
-function toCallResult<T>(outcome: ToolResult<T>): CallToolResult {
+function toCallResult(outcome: ToolResult<object>, index: IndexStamp): CallToolResult {
   if (!outcome.ok) {
     return { isError: true, content: [{ type: "text", text: outcome.message }] };
   }
-  return { content: [{ type: "text", text: serializeResult(outcome.value) }] };
+  return { content: [{ type: "text", text: serializeResult({ index, ...outcome.value }) }] };
 }
 
 /** Load the index, then run the handler over the loaded view. */
-function withView<A, T>(
+function withView<A, T extends object>(
   store: IndexStore,
   handler: (view: IndexView, args: A) => ToolResult<T>,
 ): (args: A) => CallToolResult {
@@ -176,7 +179,7 @@ function withView<A, T>(
     if (!loaded.ok) {
       return { isError: true, content: [{ type: "text", text: loaded.message }] };
     }
-    return toCallResult(handler(loaded.view, args));
+    return toCallResult(handler(loaded.view, args), loaded.stamp);
   };
 }
 

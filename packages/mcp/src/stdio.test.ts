@@ -127,7 +127,12 @@ test("a session lists six tools, answers each, and returns failures as tool erro
     assert.match(instructions, /repository_overview first/);
     assert.match(instructions, /assessed field before any score or confidence/);
 
-    const overview = await callOk<{ indexDir: string; nodeCount: number }>(session, "repository_overview");
+    const overview = await callOk<{ index: { builtAt: string }; indexDir: string; nodeCount: number }>(
+      session,
+      "repository_overview",
+    );
+    assert.deepEqual(Object.keys(overview.index), ["builtAt", "headAtBuild", "head"]);
+    assert.match(overview.index.builtAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
     assert.equal(overview.indexDir, FIXTURE_INDEX_DIR);
     assert.ok(overview.nodeCount > 0);
     await callOk(session, "hierarchy_at_level", { level: 1 });
