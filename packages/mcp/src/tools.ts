@@ -53,7 +53,7 @@ export const MAX_PAGE_CHARS = 90_000;
 
 /** The text of a successful result; page sizes are measured on exactly this. */
 export function serializeResult(value: unknown): string {
-  return JSON.stringify(value, null, 2);
+  return JSON.stringify(value);
 }
 
 /**

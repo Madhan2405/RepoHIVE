@@ -180,7 +180,7 @@ function readAll<R extends { offset: number; returned: number; truncated: boolea
 }
 
 test("a page too large for the budget ends early and offset + returned reads the rest", () => {
-  const large = enlargedView(LIMITS.hierarchyNodes.max + 100);
+  const large = enlargedView(LIMITS.hierarchyNodes.max * 4);
 
   const nodeIds = readAll(
     (offset, limit) => hierarchyAtLevel(large.view, { level: 1, offset, limit }),
