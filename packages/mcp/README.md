@@ -3,7 +3,7 @@
 Read-only [Model Context Protocol](https://modelcontextprotocol.io) server over a produced RepoHIVE
 `index/` directory. It gives an AI agent structured access to what the engine recorded about a Java
 repository: the multi-level hierarchy (repository → groups → files → classes/functions), the dependency
-edges, blast-radius analysis, and the recorded per-region **preserve/reconstruct decisions** with their
+edges, which files depend on what, and the recorded per-region **preserve/reconstruct decisions** with their
 structural-quality scores and confidence.
 
 This is an ecosystem package: it imports `@repohive/core` (whose `parseIndex` is the single definition of
@@ -13,8 +13,8 @@ does not depend on the CLI. Beyond the index it reads only what [freshness](#fre
 ## What it is, and what it is not
 
 - **It reads what the engine recorded.** It computes no cohesion, coupling, score, decision, confidence or
-  community. `blast_radius` runs the engine's own reachability analysis over the recorded edges, and
-  summaries count recorded values.
+  community. `blast_radius` walks the recorded edges and counts what it reaches, and summaries count
+  recorded values.
 - **Its distinctive tool is [`region_decisions`](#6-region_decisions):** for every region, the recorded
   choice to preserve the package boundary or to reconstruct it by community detection, the scores behind
   the choice, and whether the region was measured at all. The other five tools are navigation:
@@ -243,15 +243,20 @@ from outside it:
 
 Six tools, each annotated read-only, non-destructive, idempotent and closed-world. At initialisation the
 server also sends short `instructions` that tell the agent which tool to use when. Every output is JSON
-without indentation in the result's text content. All id lists are canonically ordered (ascending id), and
-page/truncation cuts happen on that canonical order with explicit `truncated` flags and totals. The same
-index, modification time and checkout give byte-identical output.
+without indentation in the result's text content. Id lists are canonically ordered (ascending id)
+except in `blast_radius`, which ranks by what it counted and breaks ties by id. Page and truncation cuts
+happen on that order with explicit `truncated` flags and totals. The same index, modification time and
+checkout give byte-identical output.
+
+**When to use it.** For what depends on a node, how the repository is structured, and why it is grouped as
+it is. To find where something is defined, or to read or search code, the agent's own tools are better; the
+server's instructions say so.
 
 **Result size.** One result carries at most 30,000 characters, plus the `index` stamp, whatever `limit`
 asks for. A client may not pass a larger result to the model: in a test on 2026-11-27, Claude Code 2.1.332
 with its default settings delivered results of up to 36,000 characters whole, but saved results of 52,000
 characters and more to a file instead. A page cut for size returns fewer than `limit`: while a list is
-truncated, call again with the offset plus the returned count. Defaults are smaller still (15 to 25
+truncated, call again with the offset plus the returned count. Defaults are smaller still (10 to 25
 entries), enough to answer a first question.
 
 **Records do not repeat themselves.** Output carries nothing derivable from the rest of the record:
@@ -259,7 +264,7 @@ entries), enough to answer a first question.
 - A node's **kind** is its id prefix: `file:`, `class:`, `func:`, `g_` (group), `r_` (repository).
 - A **file's name and directory** are in its id. A class or function names its file in `definedInFile`.
 - A **group** is labelled by its region id. Where a node is only named in passing (ancestors, children,
-  containing groups), the record is a `NodeRef`:
+  affected groups), the record is a `NodeRef`:
 
 ```ts
 // NodeRef
@@ -288,6 +293,7 @@ Input: none.
 ```ts
 {
   indexDir: string;                    // absolute path being served
+  projectDirectory: string | null;     // paths in file ids start here; null = cannot be established
   repositoryId: string;                // "r_<hash>"
   hierarchyDepth: number;              // levels, 0 = repository node
   nodeCount: number;                   // hierarchy nodes incl. groups + repository
@@ -388,10 +394,12 @@ Input:
 Everything the index records about one node: hierarchy position (root-first ancestors, children), leaf
 attributes, region provenance, the full joined decision for groups, and direct one-hop dependency edges
 in both directions. This is the surface's answer to "what does X depend on / who depends on X";
-`blast_radius` answers the transitive version, in the dependents direction only.
+`blast_radius` answers "what is affected", for dependents only.
 
 **Which nodes have edges.** The parser records every dependency from a **file** to a **class** it uses.
-So a file has `dependencies`, a class has `dependents`, and a function has neither.
+So a file has `dependencies`, a class has `dependents`, and a function has neither. Each dependency names
+the file declaring its target, so the code can be opened without a search. The index records no line
+numbers.
 
 Input:
 
@@ -421,8 +429,9 @@ Input:
   edgesReturned: number;               // most edges any direction returned; add it to edgeOffset to go on
   // Leaf kinds (file/class/function) carry leaf edges; both null on group/repository nodes:
   dependencies: { total: number; truncated: boolean;
-                  edges: Array<{ target: string; importFrequency: number; methodCallFrequency: number;
-                                 sharedTypeCount: number; strength: number }> } | null;
+                  edges: Array<{ target: string; definedInFile: string | null; importFrequency: number;
+                                 methodCallFrequency: number; sharedTypeCount: number;
+                                 strength: number }> } | null;
   dependents:   { total: number; truncated: boolean;
                   edges: Array<{ source: string; importFrequency: number; methodCallFrequency: number;
                                  sharedTypeCount: number; strength: number }> } | null;
@@ -436,38 +445,65 @@ Input:
 
 ### 5. `blast_radius`
 
-Change-impact scoping before an edit: the engine's reverse-reachability analysis
-(`analyzeBlastRadius`). Given a node about to change, every node whose dependency path reaches it, plus
-the group nodes containing any impacted leaf — which files and which parts of the architecture to
-re-check.
+Change-impact scoping before an edit: which files depend on a class, a file or a group, in which parts of
+the architecture, summary first.
 
-Because edges run from a file to a class, and nothing depends on a file, pass a **class** id: the result
-is the class, the files that use it directly, and their groups. A file or function id returns only itself,
-which does not mean nothing depends on the code in it. To follow the chain further, call `blast_radius`
-on the classes those files define.
+What a node covers, and so what counts as using it:
+
+| Node | Classes considered | Never counted as affected |
+|------|--------------------|---------------------------|
+| class | itself | the file declaring it |
+| file | those it declares | itself |
+| group | those declared in its files | its files |
+
+A function id is an error: dependencies are recorded on classes, so nothing can be said about one method.
+The error names the declaring file.
+
+**Depth.** Depth 1, the default, is the files using one of those classes. Each further step takes the
+classes those files declare and adds their users. This follows recorded edges and declarations, but it is
+an **upper bound**: a file using a class does not mean a change to that class changes what the file offers
+others.
+
+**What it cannot see.** Only dependencies visible in Java source are recorded. Wiring through XML,
+reflection or strings is missing, so the result can be short.
 
 Input:
 
 ```ts
 {
-  nodeId: string;   // exact id of the entity about to change
-  offset?: number;  // integer >= 0, entries skipped in each list, default 0
-  limit?: number;   // integer 1..2000 per list, default 25
+  nodeId: string;               // class, file or group id
+  depth?: number;               // integer 1..10, default 1
+  detail?: "summary" | "full";  // default "summary"
+  offset?: number;              // integer >= 0, entries skipped in each list, default 0
+  limit?: number;               // integer 1..2000 per list, default 10, or 100 with detail "full"
 }
 ```
 
 ```ts
 {
   nodeId: string;
-  impactedNodeCount: number;           // includes the queried node itself (engine semantics)
-  kindBreakdown: { repository: number; group: number; file: number; class: number; function: number };
+  definedInFile?: string;              // a queried class: the file declaring it
+  depth: number;
+  affectedFileCount: number;
+  filesByDepth: number[];              // files first reached at each depth
+  moreBeyondDepth: boolean;            // a higher depth would add files
+  groupCount: number;
+  groups: Array<NodeRef & { files: number }>;  // nearest group of each affected file, most files first
+  groupsTruncated: boolean;
   offset: number;
   returned: number;                    // most entries either list returned; add it to offset to go on
-  impactedNodes: string[];             // canonical order
+  files: string[] | AffectedFile[];    // nearest depth first, then strongest recorded edges, then id
   truncated: boolean;
-  containingGroupCount: number;
-  containingGroups: NodeRef[];
-  containingGroupsTruncated: boolean;
+}
+
+// AffectedFile, with detail "full"
+{
+  id: string;
+  depth: number;
+  importFrequency: number;             // summed over the classes it uses on the way back
+  methodCallFrequency: number;
+  sharedTypeCount: number;
+  via?: string[];                      // those classes; absent when only the queried class could be meant
 }
 ```
 
