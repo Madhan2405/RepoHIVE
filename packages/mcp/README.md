@@ -225,13 +225,18 @@ server also sends short `instructions` that tell the agent which tool to use whe
 (ascending id), page/truncation cuts happen on that canonical order with explicit `truncated` flags and
 totals, and identical index input yields byte-identical output.
 
-**Result size.** The defaults are chosen so that one result stays near 40,000 characters (roughly 10,000
-tokens) on a repository of about 30,000 nodes. At larger limits, a page of `hierarchy_at_level` or
-`region_decisions` also ends at 90,000 characters, so `returned` can be less than `limit`: while
-`truncated` is true, call again with `offset + returned`. The other tools are bounded by their limits
-only; `find_node`, `node_details` and `blast_radius` have no offset. On failure a tool returns `isError: true`
-with a message that names the problem and the tool to try instead (unknown ids point at `find_node`,
-missing indexes at the pipeline commands).
+**Result size.** With default limits, results stayed under 40,000 characters on a repository of about
+30,000 nodes. At larger limits, a page of `hierarchy_at_level` or `region_decisions` also ends at 90,000
+characters, so `returned` can be less than `limit`: while `truncated` is true, call again with
+`offset + returned`. The other tools are bounded by their limits only; `find_node`, `node_details` and
+`blast_radius` have no offset.
+
+**Prefer the default limits.** A client may not pass a larger result to the model. In a test on
+2026-11-27, Claude Code 2.1.332 with its default settings delivered results of up to 36,000 characters
+whole, but saved results of 52,000 characters and more to a file instead.
+
+On failure a tool returns `isError: true` with a message that names the problem and the tool to try
+instead (unknown ids point at `find_node`, missing indexes at the pipeline commands).
 
 Output schemas below use TypeScript notation; `X | null` means the field is always present and `null`
 carries meaning documented next to it. Nullability is how this server expresses "the engine did not emit
