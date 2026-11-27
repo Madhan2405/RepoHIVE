@@ -271,7 +271,8 @@ export function buildServer(store: IndexStore): McpServer {
         "Returns what the index records about one node: ancestors, children (the first 50), leaf " +
         "attributes, region provenance, a group's full decision, and direct dependency edges both ways " +
         "(cross-group edges for a group). Edges run from a file to a class it uses, so a file has " +
-        "dependencies, a class has dependents and a function neither. Pages each direction with " +
+        "dependencies (each naming the target's file), a class has dependents and a function neither. " +
+        "Pages each direction with " +
         `edgeOffset and edgeLimit (${PAGE_CUT}): while a direction is truncated, call again with ` +
         "edgeOffset + edgesReturned. Call blast_radius before changing a class.",
       annotations: READ_ONLY,

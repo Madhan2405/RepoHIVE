@@ -411,6 +411,10 @@ test("dependency edges run from a file to a class, as the tool descriptions say"
     assert.equal(view.hierarchy.nodes.get(edge.source)?.kind, "file", edge.source);
     assert.equal(view.hierarchy.nodes.get(edge.target)?.kind, "class", edge.target);
   }
+  const file = expectOk(nodeDetails(view, { nodeId: "file:Bootstrap.java" }));
+  for (const edge of file.dependencies!.edges) {
+    assert.equal(edge.definedInFile, view.hierarchy.leafAttributes.get(edge.target)!.definedInFile);
+  }
 });
 
 test("records leave out what the id or the region id already says", () => {

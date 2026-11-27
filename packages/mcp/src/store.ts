@@ -15,7 +15,13 @@
 import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describeError, INDEX_FILE_NAMES, parseIndex } from "@repohive/core";
-import { originOf, stampOf, type IndexOrigin, type IndexStamp } from "./freshness.js";
+import {
+  originOf,
+  projectDirectoryOf,
+  stampOf,
+  type IndexOrigin,
+  type IndexStamp,
+} from "./freshness.js";
 import { buildIndexView, type IndexView } from "./view.js";
 
 export type LoadResult =
@@ -97,10 +103,11 @@ export function createIndexStore(dir: string): IndexStore {
       };
     }
     const builtAtMs = statSync(join(indexDir, "metadata.json")).mtimeMs;
+    const project = projectDirectoryOf(indexDir, parsed.value.hierarchy);
     return {
       ok: true,
-      view: buildIndexView(indexDir, parsed.value),
-      origin: originOf(indexDir, parsed.value.hierarchy, builtAtMs),
+      view: buildIndexView(indexDir, parsed.value, project),
+      origin: originOf(project, builtAtMs),
     };
   };
 

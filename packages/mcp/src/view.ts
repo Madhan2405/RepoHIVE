@@ -92,6 +92,8 @@ function commonPackagePrefix(paths: readonly string[]): string {
 export interface IndexView {
   /** Absolute path of the index directory this view was loaded from. */
   indexDir: string;
+  /** The indexed project, when the index sits where the pipeline writes it. */
+  projectDirectory: string | null;
   hierarchy: Hierarchy;
   metadata: Metadata;
   /** Exact decision join: regionId -> recorded decision. */
@@ -172,6 +174,7 @@ function decisionSummaryOf(decisions: readonly RegionDecision[]): DecisionSummar
 export function buildIndexView(
   indexDir: string,
   parsed: { hierarchy: Hierarchy; metadata: Metadata },
+  projectDirectory: string | null = null,
 ): IndexView {
   const { hierarchy, metadata } = parsed;
   const { nodes, leafAttributes, leafEdges, crossGroupEdges } = hierarchy;
@@ -280,6 +283,7 @@ export function buildIndexView(
 
   return {
     indexDir,
+    projectDirectory,
     hierarchy,
     metadata,
     classesByFile,

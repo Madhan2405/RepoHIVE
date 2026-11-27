@@ -41,7 +41,7 @@ const HASH_LENGTH = 12;
  * finding some of the index's own files there, so that an index copied
  * elsewhere is never credited with an unrelated checkout's commits.
  */
-function projectDirectoryOf(indexDir: string, hierarchy: Hierarchy): string | null {
+export function projectDirectoryOf(indexDir: string, hierarchy: Hierarchy): string | null {
   if (basename(indexDir) !== "index") return null;
   const parent = dirname(indexDir);
   const project = basename(parent) === ".repohive" ? dirname(parent) : parent;
@@ -68,9 +68,8 @@ function reflogOf(directory: string): string | null {
   }
 }
 
-export function originOf(indexDir: string, hierarchy: Hierarchy, builtAtMs: number): IndexOrigin {
+export function originOf(project: string | null, builtAtMs: number): IndexOrigin {
   try {
-    const project = projectDirectoryOf(indexDir, hierarchy);
     return { builtAtMs, reflog: project === null ? null : reflogOf(project) };
   } catch {
     return { builtAtMs, reflog: null };

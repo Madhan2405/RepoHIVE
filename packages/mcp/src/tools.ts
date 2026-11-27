@@ -201,6 +201,8 @@ function decisionRecordOf(view: IndexView, decision: RegionDecision): DecisionRe
 
 export interface RepositoryOverview {
   indexDir: string;
+  /** The directory the paths in file ids start from; null when it cannot be established. */
+  projectDirectory: string | null;
   repositoryId: string;
   /** Levels from the repository node (0) to the deepest leaf. */
   hierarchyDepth: number;
@@ -230,6 +232,7 @@ export function repositoryOverview(view: IndexView): ToolResult<RepositoryOvervi
   const { hierarchy, metadata } = view;
   return ok({
     indexDir: view.indexDir,
+    projectDirectory: view.projectDirectory,
     repositoryId: hierarchy.repositoryId,
     hierarchyDepth: metadata.hierarchyDepth,
     nodeCount: metadata.nodeCount,
@@ -437,6 +440,8 @@ export function findNode(view: IndexView, input: FindNodeInput): ToolResult<Find
 
 export interface LeafEdgeOut {
   target: string;
+  /** The file declaring the target class: where to read it. */
+  definedInFile: string | null;
   importFrequency: number;
   methodCallFrequency: number;
   sharedTypeCount: number;
@@ -574,7 +579,11 @@ export function nodeDetails(view: IndexView, input: NodeDetailsInput): ToolResul
       edgeOffset,
       edgesReturned: size,
       dependencies: isLeafKind
-        ? channel(outgoing, (edge) => ({ target: edge.target, ...leafStrengths(edge) }))
+        ? channel(outgoing, (edge) => ({
+            target: edge.target,
+            definedInFile: view.hierarchy.leafAttributes.get(edge.target)?.definedInFile ?? null,
+            ...leafStrengths(edge),
+          }))
         : null,
       dependents: isLeafKind
         ? channel(incoming, (edge) => ({ source: edge.source, ...leafStrengths(edge) }))
