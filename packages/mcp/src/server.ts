@@ -62,18 +62,17 @@ into the same place is picked up on the next call, with no restart.
   -h, --help   print this help and exit
   --version    print the version and exit`;
 
-/** Sent to the client at initialisation: how to use the six tools, in order. */
+/** Sent to the client at initialisation: when to use these tools, and how. */
 const INSTRUCTIONS = [
-  "Read-only access to one RepoHIVE index: a Java repository's dependency graph grouped into a " +
-    "hierarchy (repository, groups, files, classes, functions), served as recorded with nothing recomputed.",
-  "Call repository_overview first, then read the architecture one level at a time with " +
-    "hierarchy_at_level, starting at level 1.",
-  "Map paths, class names and package names to node ids with find_node; an id's prefix is its kind " +
-    "(file:, class:, func:, g_ for a group, r_ for the repository).",
-  "Use node_details for direct dependencies and blast_radius before editing; every result's index " +
-    "field says when the index was built, so it does not reflect edits made after that.",
-  "Dependency edges run from a file to a class it uses, so to learn what depends on a file, ask " +
-    "about the classes it defines (its children).",
+  "RepoHIVE is a read-only index of one Java repository's dependencies, grouped into a hierarchy " +
+    "(repository, groups, files, classes, functions) and served as recorded.",
+  "Use it for impact (what depends on this), architecture and grouping questions; to find where " +
+    "something is defined, or to search or read code, use your own search and file tools instead.",
+  "For impact, pass blast_radius a class or file id, from find_node if you need it (ids are file:<path>, " +
+    "class:<name>, func:, g_ for a group, r_ for the repository); node_details gives one node's direct " +
+    "dependencies.",
+  "For architecture, call repository_overview, then hierarchy_at_level from level 1.",
+  "Each result's index field says when the index was built, so it does not reflect edits made after that.",
   "Quote preserve/reconstruct decisions only through region_decisions, and read its assessed field " +
     "before any score or confidence, because a region with assessed: false was never measured.",
 ].join(" ");
@@ -243,7 +242,8 @@ export function buildServer(store: IndexStore): McpServer {
       description:
         "Returns the node ids matching a name you know (path, class or function name, package, region " +
         "id): case-insensitive substring over id, packagePath, directoryPath, group package prefix and " +
-        "regionId, exact id matches first. A class or function match names its file in definedInFile. " +
+        "regionId, exact id matches first. It is for getting ids to pass to the other tools, not for " +
+        "searching code. A class or function match names its file in definedInFile. " +
         `Pages with offset and limit (${PAGE_CUT}): when truncated is true, narrow the query, set ` +
         "kind or call again with offset + returned. Pass an id to node_details or blast_radius.",
       annotations: READ_ONLY,
@@ -274,7 +274,7 @@ export function buildServer(store: IndexStore): McpServer {
         "dependencies (each naming the target's file), a class has dependents and a function neither. " +
         "Pages each direction with " +
         `edgeOffset and edgeLimit (${PAGE_CUT}): while a direction is truncated, call again with ` +
-        "edgeOffset + edgesReturned. Call blast_radius before changing a class.",
+        "edgeOffset + edgesReturned. For what depends on a node, use blast_radius.",
       annotations: READ_ONLY,
       inputSchema: {
         nodeId: z.string().min(1).describe("Exact node id (from find_node or hierarchy_at_level)"),

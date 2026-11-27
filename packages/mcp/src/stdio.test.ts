@@ -124,7 +124,8 @@ test("a session lists six tools, answers each, and returns failures as tool erro
     const sentences = instructions.split(/(?<=\.)\s+/);
     assert.ok(sentences.length >= 3 && sentences.length <= 6, `${sentences.length} sentences`);
     for (const name of TOOL_NAMES) assert.ok(instructions.includes(name), `instructions name ${name}`);
-    assert.match(instructions, /repository_overview first/);
+    assert.match(instructions, /call repository_overview, then/);
+    assert.match(instructions, /use your own search and file tools instead/);
     assert.match(instructions, /assessed field before any score or confidence/);
 
     const overview = await callOk<{ index: { builtAt: string }; indexDir: string; nodeCount: number }>(
