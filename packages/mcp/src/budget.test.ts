@@ -121,7 +121,7 @@ test("every list that is cut says so and says how much there was", () => {
 });
 
 test("with default parameters a long list is cut at the default and flagged", () => {
-  const large = enlargedView(LIMITS.blastNodes.default + 1);
+  const large = enlargedView(LIMITS.detailChildren.max + 1);
 
   const level = expectOk(hierarchyAtLevel(large.view, { level: 1 }));
   assert.equal(level.returned, LIMITS.hierarchyNodes.default);

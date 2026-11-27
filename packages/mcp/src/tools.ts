@@ -32,16 +32,15 @@ const fail = <T>(message: string): ToolResult<T> => ({ ok: false, message });
 
 /**
  * Defaults and bounds shared by the zod schemas (server.ts) and handlers. The
- * defaults are small enough that one result stays near 40,000 characters of
- * text on a repository of about 30,000 nodes.
+ * defaults answer a first question; paging or a higher limit gets the rest.
  */
 export const LIMITS = {
-  hierarchyNodes: { default: 30, max: 500 },
+  hierarchyNodes: { default: 15, max: 500 },
   findMatches: { default: 20, max: 100 },
-  detailEdges: { default: 100, max: 500 },
+  detailEdges: { default: 25, max: 500 },
   detailChildren: { max: 50 },
-  blastNodes: { default: 100, max: 2000 },
-  regionDecisions: { default: 40, max: 500 },
+  blastNodes: { default: 25, max: 2000 },
+  regionDecisions: { default: 20, max: 500 },
 } as const;
 
 /**
