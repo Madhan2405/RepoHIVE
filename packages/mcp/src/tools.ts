@@ -36,25 +36,29 @@ const fail = <T>(message: string): ToolResult<T> => ({ ok: false, message });
 
 /**
  * Defaults and bounds shared by the zod schemas (server.ts) and handlers. The
- * defaults answer a first question; paging or a higher limit gets the rest.
+ * defaults answer a first question (blast_radius summaries answer it whole, up
+ * to the page budget); paging or a higher limit gets the rest.
  */
 export const LIMITS = {
   hierarchyNodes: { default: 15, max: 500 },
   findMatches: { default: 20, max: 100 },
   detailEdges: { default: 25, max: 500 },
   detailChildren: { max: 50 },
-  blastNodes: { default: 10, fullDefault: 100, max: 2000 },
+  /** A summary lists every affected file by default: a short answer to "what is affected" is a wrong one. */
+  blastNodes: { default: 2000, fullDefault: 100, max: 2000 },
   blastDepth: { default: 1, max: 10 },
   regionDecisions: { default: 20, max: 500 },
 } as const;
 
 /**
- * The most text one result of a paged tool carries, whatever its `limit` (the
- * server's short `index` stamp comes on top). An
+ * The most text one result of a paged tool carries, whatever its `limit`. An
  * agent host may not pass a larger result to the model: Claude Code delivered
  * 36,000 characters whole and saved 52,000 to a file instead (README).
  */
 export const MAX_PAGE_CHARS = 30_000;
+
+/** Room a page leaves within that budget for the `index` stamp the server adds. */
+export const STAMP_CHARS = 150;
 
 /** The text of a successful result; page sizes are measured on exactly this. */
 export function serializeResult(value: unknown): string {
@@ -62,12 +66,13 @@ export function serializeResult(value: unknown): string {
 }
 
 /**
- * `resultOf(n)` for the largest page size `n` up to `count` whose text fits
- * {@link MAX_PAGE_CHARS}. A page holds at least one item, however large, so
+ * `resultOf(n)` for the largest page size `n` up to `count` whose text, with
+ * the stamp, fits {@link MAX_PAGE_CHARS}. A page holds at least one item, however large, so
  * that paging by offset always advances.
  */
 function fitPage<R>(count: number, resultOf: (size: number) => R): R {
-  const fits = (size: number): boolean => serializeResult(resultOf(size)).length <= MAX_PAGE_CHARS;
+  const budget = MAX_PAGE_CHARS - STAMP_CHARS;
+  const fits = (size: number): boolean => serializeResult(resultOf(size)).length <= budget;
   if (count <= 1 || fits(count)) return resultOf(count);
   let low = 1;
   let high = count - 1;

@@ -18,6 +18,7 @@ import {
   nodeDetails,
   regionDecisions,
   serializeResult,
+  STAMP_CHARS,
   type ToolResult,
 } from "./tools.js";
 import { buildIndexView, type IndexView } from "./view.js";
@@ -140,15 +141,30 @@ test("with default parameters a long list is cut at the default and flagged", ()
   assert.equal(root.childrenTruncated, true);
   assert.ok(root.childCount > LIMITS.detailChildren.max);
 
-  const blast = expectOk(blastRadius(large.view, { nodeId: large.classId }));
-  assert.equal(blast.files.length, LIMITS.blastNodes.default);
-  assert.equal(blast.truncated, true);
   const detailed = expectOk(blastRadius(large.view, { nodeId: large.classId, detail: "full" }));
   assert.equal(detailed.files.length, Math.min(LIMITS.blastNodes.fullDefault, detailed.affectedFileCount));
 
   const regions = expectOk(regionDecisions(large.view, {}));
   assert.equal(regions.returned, LIMITS.regionDecisions.default);
   assert.equal(regions.truncated, true);
+});
+
+test("by default blast_radius lists every affected file, up to the page budget", () => {
+  const whole = enlargedView(LIMITS.blastNodes.fullDefault * 2);
+  const all = expectOk(blastRadius(whole.view, { nodeId: whole.classId }));
+  assert.ok(all.affectedFileCount > LIMITS.blastNodes.fullDefault * 2);
+  assert.deepEqual([all.files.length, all.truncated], [all.affectedFileCount, false]);
+
+  const large = enlargedView(LIMITS.blastNodes.max);
+  const cut = expectOk(blastRadius(large.view, { nodeId: large.classId }));
+  assert.ok(cut.truncated && cut.files.length < cut.affectedFileCount);
+  const length = serializeResult(cut).length;
+  assert.ok(length <= MAX_PAGE_CHARS - STAMP_CHARS && length > MAX_PAGE_CHARS - 1000, `${length} characters`);
+});
+
+test("the room left for the index stamp holds the longest one", () => {
+  const index = { builtAt: "2026-12-04T00:00:00Z", headAtBuild: "0".repeat(12), head: "0".repeat(12) };
+  assert.ok(serializeResult({ index }).length <= STAMP_CHARS);
 });
 
 /**

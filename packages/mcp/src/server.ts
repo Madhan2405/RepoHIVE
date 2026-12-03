@@ -304,11 +304,11 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Blast radius",
       description:
-        "Returns which files depend on a class, file or group: how many, in which groups, and the most " +
-        "referencing files. Use it before changing code, to see how far a change reaches. depth 1 (the " +
+        "Returns which files depend on a class, file or group: every affected file, how many, and in " +
+        "which groups. Use it before changing code, to see how far a change reaches. depth 1 (the " +
         "default) is direct users; a higher depth also takes the users of the classes those files declare, " +
-        'an upper bound on indirect impact. detail "full" adds each file\'s reference counts and returns ' +
-        `more of them. Pages with offset and limit (${PAGE_CUT}). Dependencies are those visible in Java ` +
+        'an upper bound on indirect impact. detail "full" adds each file\'s reference counts, ' +
+        `${LIMITS.blastNodes.fullDefault} files at a time. Pages with offset and limit (${PAGE_CUT}). Dependencies are those visible in Java ` +
         "source, including Spring annotation injection (from the injecting file to the implementation): " +
         "XML, reflective and string wiring are not included, and a few syntax forms (X.class in " +
         "annotations, X.VALUE) are missed, so search as well when the list must be complete.",

@@ -252,13 +252,14 @@ checkout give byte-identical output.
 it is. To find where something is defined, or to read or search code, the agent's own tools are better; the
 server's instructions say so.
 
-**Result size.** One result carries at most 30,000 characters, plus the `index` stamp, whatever `limit`
+**Result size.** One result carries at most 30,000 characters, the `index` stamp included, whatever `limit`
 asks for. A client may not pass a larger result to the model: in a test on 2026-11-27, Claude Code 2.1.332
 with its default settings delivered results of up to 36,000 characters whole, but saved results of 52,000
 characters and more to a file instead. The same day, the largest result of each of the five paged tools on
 BroadleafCommerce, about 30,000 characters, was delivered whole. A page cut for size returns fewer than `limit`: while a list is
-truncated, call again with the offset plus the returned count. Defaults are smaller still (10 to 25
-entries), enough to answer a first question.
+truncated, call again with the offset plus the returned count. Most defaults are smaller still (15 to 25
+entries), enough to answer a first question. A `blast_radius` summary is the exception: it lists every
+affected file the cap allows, because a partial list is a wrong answer to "what is affected".
 
 **Records do not repeat themselves.** Output carries nothing derivable from the rest of the record:
 
@@ -485,7 +486,7 @@ Input:
   depth?: number;               // integer 1..10, default 1
   detail?: "summary" | "full";  // default "summary"
   offset?: number;              // integer >= 0, entries skipped in each list, default 0
-  limit?: number;               // integer 1..2000 per list, default 10, or 100 with detail "full"
+  limit?: number;               // integer 1..2000 per list, default 2000, or 100 with detail "full"
 }
 ```
 
