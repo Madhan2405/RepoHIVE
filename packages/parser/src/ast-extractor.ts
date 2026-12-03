@@ -619,6 +619,7 @@ const TYPED_BY_FIELD = new Set<string>([
   "method_declaration",
   "formal_parameter",
   "local_variable_declaration",
+  "enhanced_for_statement",
   "object_creation_expression",
 ]);
 

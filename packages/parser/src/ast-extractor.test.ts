@@ -938,3 +938,27 @@ class DeterministicTest extends BaseA implements InterfaceB {
     assert.ok(firstTargets.includes(expected), `expected ${expected} in type-use refs`);
   }
 });
+
+test("the type of an enhanced for loop variable is collected as a type-use reference", async () => {
+  const { result } = await extractSource(
+    "src/com/example/LoopTest.java",
+    `package com.example;
+     class LoopTest {
+       void go() {
+         for (Item item : items()) {}
+         for (final pkg.Qualified q : all()) {}
+         for (Row[] row : rows()) {}
+         for (Pair<Left, Right> pair : pairs()) {}
+         for (var other : others()) { Inside inside; }
+         for (int n : numbers()) {}
+       }
+     }`,
+  );
+  const targets = typeUseTargets(result);
+  for (const expected of ["Item", "pkg.Qualified", "Row", "Pair", "Left", "Right", "Inside"]) {
+    assert.ok(targets.includes(expected), `expected ${expected} in ${targets}`);
+  }
+  // The same count a local variable of that type gets.
+  assert.equal(targets.filter((target) => target === "Item").length, 1);
+  assert.ok(!targets.includes("var"));
+});
