@@ -452,8 +452,9 @@ Input:
 
 ### 5. `blast_radius`
 
-Change-impact scoping before an edit: which files depend on a class, a file or a group, in which parts of
-the architecture, summary first.
+Change-impact scoping before an edit: which files depend on a class, a file or a group. The default is the
+list of paths; `detail: "full"` adds what each file records using and in which parts of the architecture
+they sit.
 
 What a node covers, and so what counts as using it:
 
@@ -499,10 +500,10 @@ Input:
   filesByDepth: number[];              // files first reached at each depth
   moreBeyondDepth: boolean;            // a higher depth would add files
   groupCount: number;
-  groups: Array<NodeRef & { files: number }>;  // nearest group of each affected file, most files first
-  groupsTruncated: boolean;
+  groups?: Array<NodeRef & { files: number }>;  // detail "full" only: nearest group of each file, most files first
+  groupsTruncated?: boolean;           // detail "full" only
   offset: number;
-  returned: number;                    // most entries either list returned; add it to offset to go on
+  returned: number;                    // most entries any list returned; add it to offset to go on
   files: string[] | AffectedFile[];    // repository paths; nearest depth first, then strongest recorded edges
   truncated: boolean;
 }

@@ -659,10 +659,10 @@ export interface BlastRadiusResult {
   /** Files further away than `depth` exist. */
   moreBeyondDepth: boolean;
   groupCount: number;
-  /** Most affected files first. */
-  groups: AffectedGroup[];
-  groupsTruncated: boolean;
-  /** Entries skipped in each list, and the most either list returned here. */
+  /** Full detail only. Most affected files first. */
+  groups?: AffectedGroup[];
+  groupsTruncated?: boolean;
+  /** Entries skipped in each list, and the most any list returned here. */
   offset: number;
   returned: number;
   /** Nearest first, then most referenced. Paths for a summary, records for full detail. */
@@ -807,9 +807,10 @@ export function blastRadius(view: IndexView, input: BlastRadiusInput): ToolResul
     (a, b) => b.files - a.files || compareIds(a.node.id, b.node.id),
   );
 
-  const groups = ranked
-    .slice(offset, offset + limit)
-    .map((entry) => ({ ...nodeRefOf(view, entry.node), files: entry.files }));
+  // The roll-up is as long as a good part of the file list, so only full detail carries it.
+  const groups = full
+    ? ranked.slice(offset, offset + limit).map((entry) => ({ ...nodeRefOf(view, entry.node), files: entry.files }))
+    : [];
   const onlyOneTarget = node.kind === "class";
   const files = reached.slice(offset, offset + limit).map((file): string | AffectedFile => {
     const path = pathOf(file.id);
@@ -831,8 +832,7 @@ export function blastRadius(view: IndexView, input: BlastRadiusInput): ToolResul
         filesByDepth,
         moreBeyondDepth,
         groupCount: ranked.length,
-        groups: groupPage,
-        groupsTruncated: offset + groupPage.length < ranked.length,
+        ...(full ? { groups: groupPage, groupsTruncated: offset + groupPage.length < ranked.length } : {}),
         offset,
         returned: size,
         files: filePage,

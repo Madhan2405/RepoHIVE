@@ -266,7 +266,7 @@ test("node_details fails usefully on unknown and empty ids", () => {
 
 const USER_SERVICE = "class:src|com.example.service.UserService";
 
-test("blast_radius summarises the files using a class and the groups holding them", () => {
+test("blast_radius summarises the files using a class and counts the groups holding them", () => {
   const result = expectOk(blastRadius(view, { nodeId: USER_SERVICE }));
   assert.equal(result.definedInFile, view.hierarchy.leafAttributes.get(USER_SERVICE)!.definedInFile);
   assert.ok(result.files.includes("Bootstrap.java"), "a direct user is listed");
@@ -274,13 +274,20 @@ test("blast_radius summarises the files using a class and the groups holding the
   assert.deepEqual(result.filesByDepth, [result.affectedFileCount]);
   assert.equal(result.files.length, result.affectedFileCount);
   assert.equal(result.truncated, false);
-  assert.equal(result.groupCount, result.groups.length);
+  assert.ok(result.groupCount > 0);
+  assert.ok(!("groups" in result) && !("groupsTruncated" in result), "a summary has no group roll-up");
+});
+
+test("blast_radius full detail rolls the affected files up by group", () => {
+  const result = expectOk(blastRadius(view, { nodeId: USER_SERVICE, detail: "full" }));
+  const groups = result.groups!;
+  assert.deepEqual([result.groupCount, result.groupsTruncated], [groups.length, false]);
   assert.equal(
-    result.groups.reduce((sum, group) => sum + group.files, 0),
+    groups.reduce((sum, group) => sum + group.files, 0),
     result.affectedFileCount,
     "each affected file is counted in one group",
   );
-  for (const group of result.groups) assert.equal(kindOf(group.id), "group");
+  for (const group of groups) assert.equal(kindOf(group.id), "group");
 });
 
 test("blast_radius at depth 1 is the engine's reverse reachability over files", () => {
