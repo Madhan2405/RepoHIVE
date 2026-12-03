@@ -420,6 +420,7 @@ export function stitch(
   // De-duplication + frequency accumulation keyed by (source, target): parallel
   // references between the same ordered pair collapse into one edge (R5.3).
   const accumulators = new Map<string, EdgeAccumulator>();
+  const mentioned = new Set<EdgeAccumulator>();
 
   for (const reference of references) {
     // Resolve the referring file id and its package for the simple-name path.
@@ -488,10 +489,22 @@ export function stitch(
         // populate the third frequency signal rather than being silently dropped.
         accumulator.sharedTypeCount += 1;
         break;
+      case "type-mention":
+        mentioned.add(accumulator);
+        break;
       case "method-call":
         // methodCallFrequency will be incremented here once method-call
         // extraction lands (Gap 1b).
         break;
+    }
+  }
+
+  // A mention adds the dependency, once, only where no other reference records
+  // it: constants and class literals repeat far more than declarations do, and
+  // counting each would outweigh them.
+  for (const accumulator of mentioned) {
+    if (accumulator.importFrequency === 0 && accumulator.sharedTypeCount === 0) {
+      accumulator.sharedTypeCount = 1;
     }
   }
 

@@ -36,6 +36,10 @@ prefers missing an edge: a name declared as a local or parameter anywhere in a m
 field there, member classes see only their own superclasses, anonymous, local and enum-constant bodies are
 not read, and `private` or out-of-package package-private fields are not inherited.
 
+**Type mentions** (`parser/src/type-mentions.ts`): a class literal in an annotation argument names a type
+that no import or declared type position may record. A mention adds `sharedTypeCount` 1 to a pair only where
+nothing else records it, however often it repeats. Names of types the file declares itself are ignored.
+
 `group` internals: ingest → dependency strengths → region identification → structural-quality
 assessment → adaptive preserve-vs-reconstruct construction → hierarchy assembly → metadata.
 

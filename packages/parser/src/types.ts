@@ -28,9 +28,10 @@ export interface CollectedFile {
 /**
  * The kind of a raw, unresolved cross-file reference collected during
  * extraction. Phase 1 primarily populates `import`; `type-use` and
- * `method-call` feed the deferred frequency signals.
+ * `method-call` feed the deferred frequency signals. A `type-mention` is a type
+ * named only inside an expression (`type-mentions.ts`).
  */
-export type RawReferenceKind = "import" | "type-use" | "method-call";
+export type RawReferenceKind = "import" | "type-use" | "type-mention" | "method-call";
 
 /**
  * An unresolved reference emitted by the `AstExtractor` for the `Stitcher` to

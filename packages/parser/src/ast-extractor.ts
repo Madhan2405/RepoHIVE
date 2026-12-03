@@ -54,6 +54,7 @@ import { buildClassFqn, buildClassId, buildFileId, buildFunctionId } from "./ids
 import { deriveSourceRoot } from "./source-root.js";
 import { collectClassFields } from "./inherited-fields.js";
 import { collectWiring } from "./spring-wiring.js";
+import { collectTypeMentions } from "./type-mentions.js";
 import { makeError, type ParseErrorCollector } from "./errors.js";
 import type { CollectedFile, ExtractionResult, RawReference } from "./types.js";
 
@@ -850,7 +851,11 @@ function extractFromRoot(root: Node, file: CollectedFile): ExtractionResult {
 
   return {
     nodes: [...nodesById.values()],
-    references: [...collectReferences(root, fileId), ...collectTypeReferences(root, fileId)],
+    references: [
+      ...collectReferences(root, fileId),
+      ...collectTypeReferences(root, fileId),
+      ...collectTypeMentions(root, fileId),
+    ],
     packagePath,
     wiring: collectWiring(root, packagePath, sourceRoot, fileId),
     classFields: collectClassFields(root, packagePath, sourceRoot, fileId),

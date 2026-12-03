@@ -36,6 +36,7 @@ import {
   rawNameOf,
   type Injector,
 } from "./spring-wiring.js";
+import { DECLARATIONS, declaredTypeNames } from "./type-mentions.js";
 
 /** One declared field. `T` is a type name, then a node id. */
 export interface FieldFact<T = string> {
@@ -58,14 +59,6 @@ export interface ClassFields<T = string> {
   /** Names used as variables that no local, parameter or own field accounts for. Sorted. */
   inherited: string[];
 }
-
-const DECLARATIONS = new Set([
-  "class_declaration",
-  "interface_declaration",
-  "enum_declaration",
-  "record_declaration",
-  "annotation_type_declaration",
-]);
 
 /** Subtrees that hold no use this module reads. */
 const UNREAD = new Set([...DECLARATIONS, "class_body", "annotation", "marker_annotation"]);
@@ -167,25 +160,6 @@ function readUses(node: Node, uses: Uses): void {
   for (const child of named(node)) readUses(child, uses);
 }
 
-/** The names of every type and type parameter a file declares: not the project's top-level classes. */
-function localTypeNames(root: Node): Set<string> {
-  const names = new Set<string>();
-  const walk = (node: Node, nested: boolean): void => {
-    const declares = DECLARATIONS.has(node.type);
-    if (declares && nested) {
-      const name = node.childForFieldName("name");
-      if (name !== null) names.add(name.text);
-    }
-    if (node.type === "type_parameter") {
-      const name = named(node).find((child) => child.type === "type_identifier" || child.type === "identifier");
-      if (name !== undefined) names.add(name.text);
-    }
-    for (const child of named(node)) walk(child, nested || declares);
-  };
-  walk(root, false);
-  return names;
-}
-
 function superclassOf(declaration: Node): string | null {
   const clause = named(declaration).find((child) => child.type === "superclass");
   const type = clause === undefined ? undefined : named(clause)[0];
@@ -246,7 +220,7 @@ export function collectClassFields(root: Node, packagePath: string, sourceRoot: 
     if (declaration.type !== "class_declaration") return;
     const body = declaration.childForFieldName("body");
     const members = body === null ? [] : named(body);
-    local ??= localTypeNames(root);
+    local ??= declaredTypeNames(root, "nested");
     const fields = fieldsOf(members, local);
     const written = superclassOf(declaration);
     const superclass = written === null || local.has(written) ? null : written;
