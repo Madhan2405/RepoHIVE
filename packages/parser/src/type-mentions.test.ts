@@ -105,3 +105,57 @@ test("a type the file declares itself is not another file's class of that name",
     assert.deepEqual(found, [], text);
   }
 });
+
+const values = async (text: string, imports = ""): Promise<Array<[string, number, number]>> => named(client(text, imports));
+
+test("reading a constant is a dependency on the class that holds it", async () => {
+  for (const text of [
+    "public class Client { Object a = Three.KEY; }",
+    "public class Client { void go() { run(Three.KEY); } void run(Object o) {} }",
+    "public class Client { int go() { return Three.KEY.length(); } }",
+    "@Handles(key = Three.KEY) public class Client {}",
+    "public class Client { boolean go(String s) { switch (s) { case Three.KEY: return true; default: return false; } } }",
+    "public class Client { Object a = Three.Member.KEY; }",
+  ]) {
+    assert.deepEqual(await values(text), [["app.Three", 0, 1]], text);
+  }
+});
+
+test("constants resolve through qualified names and wildcard imports", async () => {
+  assert.deepEqual(await values("public class Client { Object a = lib.Far.NAME; Object b = Wild.NAME; }", "import lib.*;"), [
+    ["lib.Far", 0, 1],
+    ["lib.Wild", 0, 1],
+  ]);
+});
+
+test("a constant read counts once, and a recorded dependency is left as it was", async () => {
+  assert.deepEqual(await values("public class Client { Object a = Three.KEY, b = Three.KEY; Object c = Three.OTHER; }"), [
+    ["app.Three", 0, 1],
+  ]);
+  assert.deepEqual(await values("public class Client { Three a; Object b = Three.KEY; }"), [["app.Three", 0, 1]]);
+  assert.deepEqual(await values("public class Client { Object a = Far.NAME; }", "import lib.Far;"), [["lib.Far", 1, 0]]);
+});
+
+test("a variable named like a class is not that class", async () => {
+  for (const text of [
+    "public class Client { Object Three; int a = Three.size; }",
+    "public class Client { void go(int[] Three) { int a = Three.length; } }",
+    "public class Client { void go() { int[] Three = null; int a = Three.length; } }",
+    "public class Client { void go(java.util.List<int[]> all) { for (int[] Three : all) { int a = Three.length; } } }",
+    "public class Client { void go(java.util.function.Consumer<int[]> c) { c = Three -> { int a = Three.length; }; } }",
+    "public class Client { Object two; Object a = two.One; }",
+    "public enum Client { Three; int a() { return Three.hashCode() + Three.ordinal; } int ordinal; }",
+  ]) {
+    assert.deepEqual(await values(text), [], text);
+  }
+});
+
+test("a member type, the file's own types and unknown names add nothing", async () => {
+  for (const text of [
+    "public class Client { static class Three { static int KEY; } int a = Three.KEY; }",
+    "public class Client { static int KEY; int a = Client.KEY; }",
+    "public class Client { int a = Integer.MAX_VALUE; int b = Missing.KEY; }",
+  ]) {
+    assert.deepEqual(await values(text), [], text);
+  }
+});
