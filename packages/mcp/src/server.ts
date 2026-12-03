@@ -266,7 +266,7 @@ export function buildServer(store: IndexStore): McpServer {
         "Paths of all files depending on a class, file or group; call it before changing one. depth above 1 " +
         "adds users of those files' classes (an upper bound). detail full adds groups and reference counts. " +
         "Sees only dependencies visible in Java source and Spring annotation injection: not XML, reflection or " +
-        "string wiring, X.class in annotations or X.VALUE, so search too when the list must be complete. " +
+        "string wiring, or some same-package static calls and casts, so search too when the list must be complete. " +
         "Page on with offset + returned.",
       annotations: READ_ONLY,
       inputSchema: {

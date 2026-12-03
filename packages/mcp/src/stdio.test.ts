@@ -132,6 +132,7 @@ test("a session lists six tools, answers each, and returns failures as tool erro
     assert.ok(fixedCost < 5_000, `instructions and tool list: ${fixedCost} characters`);
     const blast = tools.find((tool) => tool.name === "blast_radius")!.description!;
     assert.match(blast, /not XML, reflection or string wiring/);
+    assert.match(blast, /same-package static calls and casts, so search too/);
     assert.match(tools.find((tool) => tool.name === "region_decisions")!.description!, /Read assessed first/);
 
     const overview = await callOk<{ index: { builtAt: string }; indexDir: string; nodeCount: number }>(

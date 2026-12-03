@@ -472,12 +472,17 @@ classes those files declare and adds their users. This follows recorded edges an
 an **upper bound**: a file using a class does not mean a change to that class changes what the file offers
 others.
 
-**What it cannot see.** Only dependencies visible in Java source are recorded. Spring annotation injection
-is followed, from the injecting file to the implementation; wiring through XML, reflection or strings is
-not. The parser also misses some syntax, notably class literals in annotation arguments
-(`targetEntity = X.class`) and static member access through a type name (`X.VALUE`). So the result can be
-short: on BroadleafCommerce, about 3% of a text-based count of references was missing. A file that
-inherits an injected field is reached at depth 2, through the class declaring the field.
+**What it cannot see.** Only dependencies visible in Java source are recorded. Beyond imports and declared
+types, the parser follows Spring annotation injection (from the injecting file to the implementation), fields
+a class uses from a superclass (from the using file to the field's type and what is injected there), class
+literals in annotation arguments (`targetEntity = X.class`) and constants read through a type name
+(`X.VALUE`). Not followed: wiring through XML, reflection or strings. An imported class is always recorded.
+A class in the same package, or behind a wildcard import, can be missed when it is named only in a static
+method call or method reference, a cast, `instanceof`, `catch`, a class literal outside an annotation, an
+annotation, a type parameter bound or an annotation element's type. A text scan of BroadleafCommerce found no
+edge for 141 of 2,830 such same-package and wildcard references (5%). A member or anonymous class using a
+field of the enclosing class's superclass is not followed either. So search too when the list must be
+complete.
 
 Input:
 
