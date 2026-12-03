@@ -41,7 +41,8 @@ import {
   type StitchedPayload,
   type ToWorker,
 } from "./extraction-protocol.js";
-import { injectionEdges, type TypeWiring } from "./spring-wiring.js";
+import { inheritedFieldEdges, type ClassFields } from "./inherited-fields.js";
+import { createInjector, injectionEdges, type TypeWiring } from "./spring-wiring.js";
 import { decodeStrings } from "./string-table.js";
 import { mergeSymbolEntries, type SymbolEntry } from "./symbol-table.js";
 import type { CollectedFile } from "./types.js";
@@ -421,18 +422,26 @@ async function drive(
   const edges: DependencyEdge[] = [];
   let crossScopeAmbiguities = 0;
   const wiring: Array<TypeWiring<NodeId>> = [];
+  const classFields: Array<ClassFields<NodeId>> = [];
   for (const reply of stitched) {
     const payload: StitchedPayload = reply.result;
     for (const type of JSON.parse(payload.wiring) as Array<TypeWiring<NodeId>>) {
       wiring.push(type);
+    }
+    for (const type of JSON.parse(payload.classFields) as Array<ClassFields<NodeId>>) {
+      classFields.push(type);
     }
     for (const edge of decodeEdges(payload.strings, payload.edges)) {
       edges.push(edge);
     }
     crossScopeAmbiguities += payload.ambiguities;
   }
-  // Injection needs every file's facts at once, so it is decided here.
+  // Injection and inherited fields need every file's facts at once, so they are
+  // decided here. Each adds only pairs that nothing before it records.
   for (const edge of injectionEdges(wiring, edges)) {
+    edges.push(edge);
+  }
+  for (const edge of inheritedFieldEdges(classFields, createInjector(wiring), edges)) {
     edges.push(edge);
   }
 

@@ -8,6 +8,7 @@
  */
 
 import type { GraphNode, NodeId } from "@repohive/shared";
+import type { ClassFields } from "./inherited-fields.js";
 import type { TypeWiring } from "./spring-wiring.js";
 
 /**
@@ -58,6 +59,8 @@ export interface ExtractionResult {
   packagePath: string;
   /** What the file declares about dependency injection (`spring-wiring.ts`). */
   wiring?: TypeWiring[];
+  /** The fields its classes declare and may inherit (`inherited-fields.ts`). */
+  classFields?: ClassFields[];
 }
 
 /**

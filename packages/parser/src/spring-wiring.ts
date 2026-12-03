@@ -75,12 +75,12 @@ const STEREOTYPES = new Set([
   "RestControllerAdvice",
   "Named",
 ]);
-const INJECTING = new Set(["Autowired", "Inject", "Resource"]);
+export const INJECTING = new Set(["Autowired", "Inject", "Resource"]);
 /** Wrappers whose type argument is what gets injected. */
 const COLLECTIONS = new Set(["List", "Set", "Collection", "Iterable", "SortedSet", "Map"]);
 const HOLDERS = new Set(["Optional", "Provider", "ObjectProvider", "ObjectFactory"]);
 
-interface Annotation {
+export interface Annotation {
   name: string;
   /** String arguments by element name; a lone argument is `value`. */
   values: Map<string, string>;
@@ -99,7 +99,7 @@ function stringOf(node: Node): string {
   return UNREADABLE;
 }
 
-function annotationsOf(declaration: Node): Annotation[] {
+export function annotationsOf(declaration: Node): Annotation[] {
   const modifiers = declaration.namedChildren.find((child) => child?.type === "modifiers");
   if (modifiers === undefined || modifiers === null) return [];
   const annotations: Annotation[] = [];
@@ -123,13 +123,13 @@ function annotationsOf(declaration: Node): Annotation[] {
   return annotations;
 }
 
-function hasModifier(declaration: Node, keyword: string): boolean {
+export function hasModifier(declaration: Node, keyword: string): boolean {
   const modifiers = declaration.namedChildren.find((child) => child?.type === "modifiers");
   return modifiers?.children.some((child) => child?.type === keyword) ?? false;
 }
 
 /** A type as written, without type arguments or annotations. */
-function rawNameOf(type: Node): string | null {
+export function rawNameOf(type: Node): string | null {
   if (type.type === "type_identifier") return type.text;
   if (type.type === "scoped_type_identifier") return type.text.replace(/\s+/g, "");
   if (type.type === "generic_type" || type.type === "annotated_type") {
@@ -142,7 +142,7 @@ function rawNameOf(type: Node): string | null {
 }
 
 /** The type that is injected where `type` is declared, and whether many of it are. */
-function injectedType(type: Node): { type: string; many: boolean } | null {
+export function injectedType(type: Node): { type: string; many: boolean } | null {
   if (type.type === "array_type") {
     const element = type.childForFieldName("element");
     const name = element === null ? null : rawNameOf(element);
@@ -163,7 +163,7 @@ function injectedType(type: Node): { type: string; many: boolean } | null {
 }
 
 /** The bean name a qualifying annotation on a declaration asks for, if any. */
-function qualifierOf(annotations: readonly Annotation[]): string | null {
+export function qualifierOf(annotations: readonly Annotation[]): string | null {
   for (const annotation of annotations) {
     if (annotation.name === "Qualifier" || annotation.name === "Named") {
       return annotation.values.get("value") ?? null;
@@ -329,12 +329,13 @@ const TYPE_DECLARATIONS = new Set([
   "record_declaration",
 ]);
 
-/**
- * The wiring facts of a file's named top-level and member types. Local and
- * anonymous classes cannot be beans and are left out.
- */
-export function collectWiring(root: Node, packagePath: string, sourceRoot: string, fileId: NodeId): TypeWiring[] {
-  const wiring: TypeWiring[] = [];
+/** Visit a file's named top-level and member types; local and anonymous classes are left out. */
+export function forEachNamedType(
+  root: Node,
+  packagePath: string,
+  sourceRoot: string,
+  visit: (declaration: Node, classId: NodeId, simpleName: string) => void,
+): void {
   const walk = (node: Node, chain: readonly string[]): void => {
     for (const child of node.namedChildren) {
       if (child === null) continue;
@@ -345,12 +346,20 @@ export function collectWiring(root: Node, packagePath: string, sourceRoot: strin
       const name = child.childForFieldName("name");
       if (name === null) continue;
       const next = [...chain, name.text];
-      wiring.push(wiringOfType(child, buildClassId(packagePath, next, sourceRoot), fileId, name.text));
+      visit(child, buildClassId(packagePath, next, sourceRoot), name.text);
       const body = child.childForFieldName("body");
       if (body !== null) walk(body, next);
     }
   };
   walk(root, []);
+}
+
+/** The wiring facts of a file's named types. Local and anonymous classes cannot be beans. */
+export function collectWiring(root: Node, packagePath: string, sourceRoot: string, fileId: NodeId): TypeWiring[] {
+  const wiring: TypeWiring[] = [];
+  forEachNamedType(root, packagePath, sourceRoot, (declaration, classId, simpleName) => {
+    wiring.push(wiringOfType(declaration, classId, fileId, simpleName));
+  });
   return wiring;
 }
 
@@ -400,19 +409,13 @@ function chosen(candidates: readonly Bean[], point: TypeWiring<NodeId>["injectio
   return classesIn(byName) === 1 ? byName : [];
 }
 
-/**
- * The edges injection adds to `existing`: one per injecting file and injected
- * class that no edge joins yet, counted in `sharedTypeCount` once per injection
- * point. A class injected under its own name needs none.
- */
-export function injectionEdges(
-  types: ReadonlyArray<TypeWiring<NodeId>>,
-  existing: readonly DependencyEdge[],
-): DependencyEdge[] {
+/** The classes an injection point of `injectingFile` receives, itself and its own file aside. */
+export type Injector = (point: TypeWiring<NodeId>["injections"][number], injectingFile: NodeId) => NodeId[];
+
+/** Match injection points against every bean of the project. */
+export function createInjector(types: ReadonlyArray<TypeWiring<NodeId>>): Injector {
   const byClass = new Map<NodeId, TypeWiring<NodeId>>();
-  const ordered = [...types].sort(
-    (a, b) => compareCanonical(a.classId, b.classId) || compareCanonical(a.fileId, b.fileId),
-  );
+  const ordered = inCanonicalOrder(types);
   for (const type of ordered) if (!byClass.has(type.classId)) byClass.set(type.classId, type);
 
   const beans: Bean[] = [];
@@ -438,35 +441,61 @@ export function injectionEdges(
     }
   }
 
+  return (point, injectingFile) => {
+    let candidates: readonly Bean[] = candidatesFor.get(point.type) ?? [];
+    if (!isTestFile(injectingFile)) candidates = candidates.filter((bean) => !isTestFile(bean.fileId));
+    return [
+      ...new Set(
+        chosen(candidates, point)
+          .filter((bean) => bean.fileId !== injectingFile && bean.classId !== point.type)
+          .map((bean) => bean.classId),
+      ),
+    ];
+  };
+}
+
+export function inCanonicalOrder<T extends { classId: NodeId; fileId: NodeId }>(types: ReadonlyArray<T>): T[] {
+  return [...types].sort((a, b) => compareCanonical(a.classId, b.classId) || compareCanonical(a.fileId, b.fileId));
+}
+
+/** Edges that syntax does not record, gathered one count at a time and never over a recorded pair. */
+export function addedEdges(existing: readonly DependencyEdge[]): {
+  add(source: NodeId, target: NodeId): void;
+  edges(): DependencyEdge[];
+} {
   const key = (source: NodeId, target: NodeId): string => `${source}\u0000${target}`;
   const recorded = new Set(existing.map((edge) => key(edge.source, edge.target)));
   const added = new Map<string, DependencyEdge>();
-  for (const type of ordered) {
-    for (const point of type.injections) {
-      let candidates: readonly Bean[] = candidatesFor.get(point.type) ?? [];
-      if (!isTestFile(type.fileId)) candidates = candidates.filter((bean) => !isTestFile(bean.fileId));
-      const targets = new Set(
-        chosen(candidates, point)
-          .filter((bean) => bean.fileId !== type.fileId && bean.classId !== point.type)
-          .map((bean) => bean.classId),
-      );
-      for (const target of targets) {
-        const pair = key(type.fileId, target);
-        if (recorded.has(pair)) continue;
-        const edge = added.get(pair);
-        if (edge === undefined) {
-          added.set(pair, {
-            source: type.fileId,
-            target,
-            importFrequency: 0,
-            methodCallFrequency: 0,
-            sharedTypeCount: 1,
-          });
-        } else {
-          edge.sharedTypeCount += 1;
-        }
+  return {
+    add(source, target) {
+      const pair = key(source, target);
+      if (recorded.has(pair)) return;
+      const edge = added.get(pair);
+      if (edge === undefined) {
+        added.set(pair, { source, target, importFrequency: 0, methodCallFrequency: 0, sharedTypeCount: 1 });
+      } else {
+        edge.sharedTypeCount += 1;
       }
+    },
+    edges: () => [...added.values()],
+  };
+}
+
+/**
+ * The edges injection adds to `existing`: one per injecting file and injected
+ * class that no edge joins yet, counted in `sharedTypeCount` once per injection
+ * point. A class injected under its own name needs none.
+ */
+export function injectionEdges(
+  types: ReadonlyArray<TypeWiring<NodeId>>,
+  existing: readonly DependencyEdge[],
+): DependencyEdge[] {
+  const inject = createInjector(types);
+  const added = addedEdges(existing);
+  for (const type of inCanonicalOrder(types)) {
+    for (const point of type.injections) {
+      for (const target of inject(point, type.fileId)) added.add(type.fileId, target);
     }
   }
-  return [...added.values()];
+  return added.edges();
 }

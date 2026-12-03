@@ -86,6 +86,8 @@ export interface StitchedPayload {
    * so no object graph is cloned.
    */
   wiring: string;
+  /** Likewise their classes' fields and the names those classes may inherit. */
+  classFields: string;
 }
 
 export type FromWorker =

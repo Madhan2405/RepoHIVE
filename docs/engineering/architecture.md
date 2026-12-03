@@ -29,6 +29,13 @@ by type, `@Primary` and then the member name break a tie, and an ambiguous injec
 beans (`src/test/`) are not wired into other code. **Not followed:** XML and reflective wiring, custom
 meta-annotations, bean names given through constants.
 
+**Inherited fields** add edges the same way (`parser/src/inherited-fields.ts`): where a class uses a field a
+superclass declares, from its file to the field's type and, where the field is injected, to what injection
+puts there, one `sharedTypeCount` per class and field. A field the class never uses adds nothing. It
+prefers missing an edge: a name declared as a local or parameter anywhere in a member is not read as the
+field there, member classes see only their own superclasses, anonymous, local and enum-constant bodies are
+not read, and `private` or out-of-package package-private fields are not inherited.
+
 `group` internals: ingest → dependency strengths → region identification → structural-quality
 assessment → adaptive preserve-vs-reconstruct construction → hierarchy assembly → metadata.
 
