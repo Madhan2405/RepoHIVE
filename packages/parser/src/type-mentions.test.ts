@@ -68,6 +68,16 @@ test("a class literal in an annotation argument is a dependency", async () => {
   }
 });
 
+test("a member type's literal is a dependency on the class that holds it", async () => {
+  for (const text of [
+    "@Handles(Three.Member.class) public class Client {}",
+    "@Handles({lib.Far.Member.class}) public class Client {}",
+  ]) {
+    const expected = text.includes("lib.") ? "lib.Far" : "app.Three";
+    assert.deepEqual(await named(client(text)), [[expected, 0, 1]], text);
+  }
+});
+
 test("lists, qualified names and wildcard imports resolve", async () => {
   assert.deepEqual(
     await named(client("@Handles({One.class, Two.class, lib.Far.class, Wild.class, int.class, String.class}) public class Client {}", "import lib.*;")),

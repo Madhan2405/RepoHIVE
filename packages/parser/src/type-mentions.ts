@@ -47,11 +47,18 @@ export function declaredTypeNames(root: Node, which: "all" | "nested"): Set<stri
   return names;
 }
 
-/** The class name a class literal names, if it names a class. */
+/** `a.b.C` of `a.b.C.D`: the segments up to the first capitalised one; null when there is none. */
+function outerType(segments: readonly string[]): string | null {
+  const end = segments.findIndex((segment) => /^\p{Lu}/u.test(segment));
+  return end === -1 ? null : segments.slice(0, end + 1).join(".");
+}
+
+/** The class a class literal names, the outer one for a member type; null if it names no class. */
 function literalName(literal: Node): string | null {
   let type: Node | null | undefined = named(literal)[0];
   while (type?.type === "array_type") type = type.childForFieldName("element");
-  return type === null || type === undefined ? null : rawNameOf(type);
+  const name = type === null || type === undefined ? null : rawNameOf(type);
+  return name === null ? null : (outerType(name.split(".")) ?? name);
 }
 
 /** `["a", "B", "C"]` for the field access `a.B.C`; null for anything but a chain of names. */
@@ -68,10 +75,8 @@ function chainOf(node: Node | null): string[] | null {
 /** The type a field access reads from, if its chain names one. */
 function accessedType(access: Node): string | null {
   const chain = chainOf(access);
-  if (chain === null) return null;
-  const end = chain.findIndex((segment) => /^\p{Lu}/u.test(segment));
-  // The capitalised segment must have something read from it.
-  return end === -1 || end === chain.length - 1 ? null : chain.slice(0, end + 1).join(".");
+  // The last segment is what is read, so the type must end before it.
+  return chain === null ? null : outerType(chain.slice(0, -1));
 }
 
 /** Declarations whose `name` field is a variable. */
