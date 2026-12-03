@@ -27,22 +27,23 @@ export const DECLARATIONS: ReadonlySet<string> = new Set([
 
 const named = (node: Node): Node[] => node.namedChildren.filter((child): child is Node => child !== null);
 
+/** The descendants of `node` of the given types, found without handing every node to JavaScript. */
+function descendants(node: Node, types: readonly string[]): Node[] {
+  return node.descendantsOfType([...types]).filter((found): found is Node => found !== null);
+}
+
 /** The names of the types and type parameters a file declares; `nested` leaves out its top-level types. */
 export function declaredTypeNames(root: Node, which: "all" | "nested"): Set<string> {
   const names = new Set<string>();
-  const walk = (node: Node, inside: boolean): void => {
-    const declares = DECLARATIONS.has(node.type);
-    if (declares && (inside || which === "all")) {
-      const name = node.childForFieldName("name");
-      if (name !== null) names.add(name.text);
-    }
+  for (const node of descendants(root, [...DECLARATIONS, "type_parameter"])) {
     if (node.type === "type_parameter") {
       const name = named(node).find((child) => child.type === "type_identifier" || child.type === "identifier");
       if (name !== undefined) names.add(name.text);
+    } else if (which === "all" || node.parent?.type !== "program") {
+      const name = node.childForFieldName("name");
+      if (name !== null) names.add(name.text);
     }
-    for (const child of named(node)) walk(child, inside || declares);
-  };
-  walk(root, false);
+  }
   return names;
 }
 
@@ -74,7 +75,7 @@ function accessedType(access: Node): string | null {
 }
 
 /** Declarations whose `name` field is a variable. */
-const VARIABLES = new Set([
+const NAMED_VARIABLES = [
   "variable_declarator",
   "formal_parameter",
   "catch_formal_parameter",
@@ -82,44 +83,46 @@ const VARIABLES = new Set([
   "resource",
   "instanceof_expression",
   "enum_constant",
-]);
+];
 
-/** The names `node` declares as variables. */
-function variablesOf(node: Node): Node[] {
-  if (VARIABLES.has(node.type)) {
-    const name = node.childForFieldName("name");
-    return name === null ? [] : [name];
+/** Every name the file declares as a variable. */
+function variableNames(root: Node): Set<string> {
+  const names: Array<Node | null> = [];
+  for (const node of descendants(root, NAMED_VARIABLES)) names.push(node.childForFieldName("name"));
+  for (const node of descendants(root, ["type_pattern", "record_pattern_component"])) names.push(...named(node));
+  for (const node of descendants(root, ["lambda_expression"])) {
+    const parameters = node.childForFieldName("parameters");
+    if (parameters?.type === "identifier") names.push(parameters);
+    else if (parameters?.type === "inferred_parameters") names.push(...named(parameters));
   }
-  if (node.type === "type_pattern" || node.type === "record_pattern_component") return named(node);
-  if (node.type !== "lambda_expression") return [];
-  const parameters = node.childForFieldName("parameters");
-  if (parameters?.type === "identifier") return [parameters];
-  return parameters?.type === "inferred_parameters" ? named(parameters) : [];
+  return new Set(names.filter((name) => name?.type === "identifier").map((name) => (name as Node).text));
 }
 
-/** The file's type mentions, one per name, in the order first met. */
+function isAnnotationArgument(node: Node): boolean {
+  for (let above = node.parent; above !== null; above = above.parent) {
+    if (above.type === "annotation_argument_list") return true;
+  }
+  return false;
+}
+
+/** The file's type mentions, one per name: class literals first, then what constants are read from. */
 export function collectTypeMentions(root: Node, fileId: NodeId): RawReference[] {
   const names = new Set<string>();
-  /** Names read from, which a variable of the same name would explain instead. */
-  const readFrom = new Set<string>();
-  const variables = new Set<string>();
-  const walk = (node: Node, inAnnotation: boolean): void => {
-    if (inAnnotation && node.type === "class_literal") {
-      const name = literalName(node);
-      if (name !== null) names.add(name);
-      return;
-    }
-    if (node.type === "field_access") {
-      const name = accessedType(node);
-      if (name !== null) readFrom.add(name);
-    }
-    for (const name of variablesOf(node)) if (name.type === "identifier") variables.add(name.text);
-    const inside = inAnnotation || node.type === "annotation_argument_list";
-    for (const child of named(node)) walk(child, inside);
-  };
-  walk(root, false);
+  for (const literal of descendants(root, ["class_literal"])) {
+    const name = isAnnotationArgument(literal) ? literalName(literal) : null;
+    if (name !== null) names.add(name);
+  }
   const first = (name: string): string => name.split(".")[0] as string;
-  for (const name of readFrom) if (!variables.has(first(name))) names.add(name);
+  /** Names read from, which a variable of the same name would explain instead. */
+  const readFrom: string[] = [];
+  for (const access of descendants(root, ["field_access"])) {
+    const name = accessedType(access);
+    if (name !== null) readFrom.push(name);
+  }
+  if (readFrom.length > 0) {
+    const variables = variableNames(root);
+    for (const name of readFrom) if (!variables.has(first(name))) names.add(name);
+  }
   if (names.size === 0) return [];
 
   const declared = declaredTypeNames(root, "all");
