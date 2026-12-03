@@ -503,13 +503,13 @@ Input:
   groupsTruncated: boolean;
   offset: number;
   returned: number;                    // most entries either list returned; add it to offset to go on
-  files: string[] | AffectedFile[];    // nearest depth first, then strongest recorded edges, then id
+  files: string[] | AffectedFile[];    // repository paths; nearest depth first, then strongest recorded edges
   truncated: boolean;
 }
 
 // AffectedFile, with detail "full"
 {
-  id: string;
+  path: string;                        // the file's id without "file:"; node_details and blast_radius take it
   depth: number;
   importFrequency: number;             // summed over the classes it uses on the way back
   methodCallFrequency: number;

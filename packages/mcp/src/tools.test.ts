@@ -269,7 +269,7 @@ const USER_SERVICE = "class:src|com.example.service.UserService";
 test("blast_radius summarises the files using a class and the groups holding them", () => {
   const result = expectOk(blastRadius(view, { nodeId: USER_SERVICE }));
   assert.equal(result.definedInFile, view.hierarchy.leafAttributes.get(USER_SERVICE)!.definedInFile);
-  assert.ok(result.files.includes("file:Bootstrap.java"), "a direct user is listed");
+  assert.ok(result.files.includes("Bootstrap.java"), "a direct user is listed");
   assert.equal(result.depth, 1);
   assert.deepEqual(result.filesByDepth, [result.affectedFileCount]);
   assert.equal(result.files.length, result.affectedFileCount);
@@ -291,7 +291,7 @@ test("blast_radius at depth 1 is the engine's reverse reachability over files", 
     assert.ok(analyzed.ok);
     const expected = analyzed.value.nodes.filter((id) => id !== node.id && id !== own);
     const result = expectOk(blastRadius(view, { nodeId: node.id, limit: LIMITS.blastNodes.max }));
-    assert.deepEqual([...(result.files as string[])].sort(compareIds), expected, node.id);
+    assert.deepEqual((result.files as string[]).map((path) => `file:${path}`).sort(compareIds), expected, node.id);
   }
 });
 
@@ -299,11 +299,11 @@ test("blast_radius full detail gives each file's recorded signals, most referenc
   const summary = expectOk(blastRadius(view, { nodeId: USER_SERVICE }));
   const full = expectOk(blastRadius(view, { nodeId: USER_SERVICE, detail: "full" }));
   const records = full.files as AffectedFile[];
-  assert.deepEqual(records.map((file) => file.id), summary.files);
+  assert.deepEqual(records.map((file) => file.path), summary.files);
   for (const record of records) {
-    const edge = view.dependenciesOf.get(record.id)!.find((e) => e.target === USER_SERVICE)!;
+    const edge = view.dependenciesOf.get(`file:${record.path}`)!.find((e) => e.target === USER_SERVICE)!;
     assert.deepEqual(record, {
-      id: record.id,
+      path: record.path,
       depth: 1,
       importFrequency: edge.importFrequency,
       methodCallFrequency: edge.methodCallFrequency,
@@ -311,9 +311,23 @@ test("blast_radius full detail gives each file's recorded signals, most referenc
     });
   }
   const strengths = records.map(
-    (record) => view.dependenciesOf.get(record.id)!.find((e) => e.target === USER_SERVICE)!.strength,
+    (record) => view.dependenciesOf.get(`file:${record.path}`)!.find((e) => e.target === USER_SERVICE)!.strength,
   );
   assert.deepEqual(strengths, [...strengths].sort((a, b) => b - a));
+});
+
+test("every path blast_radius lists is accepted by node_details and blast_radius", () => {
+  const listed = new Set<string>();
+  for (const node of view.hierarchy.nodes.values()) {
+    if (node.kind !== "class") continue;
+    for (const path of expectOk(blastRadius(view, { nodeId: node.id })).files as string[]) listed.add(path);
+  }
+  assert.ok(listed.size > 1);
+  for (const path of listed) {
+    assert.ok(!path.startsWith("file:"), path);
+    assert.equal(expectOk(nodeDetails(view, { nodeId: path })).id, `file:${path}`);
+    assert.equal(expectOk(blastRadius(view, { nodeId: path })).nodeId, `file:${path}`);
+  }
 });
 
 /** Three files in a chain: c uses b's class, b uses a's class. */
@@ -346,17 +360,17 @@ function chainView(): IndexView {
 test("blast_radius depth follows the classes each affected file declares", () => {
   const chain = chainView();
   const direct = expectOk(blastRadius(chain, { nodeId: "class:chain.a" }));
-  assert.deepEqual([direct.files, direct.filesByDepth], [["file:chain/b.java"], [1]]);
+  assert.deepEqual([direct.files, direct.filesByDepth], [["chain/b.java"], [1]]);
   assert.equal(direct.moreBeyondDepth, true);
 
   const deeper = expectOk(blastRadius(chain, { nodeId: "class:chain.a", depth: 5, detail: "full" }));
   assert.deepEqual(deeper.filesByDepth, [1, 1], "the queried class's own file is never counted");
   assert.equal(deeper.moreBeyondDepth, false);
   assert.deepEqual(
-    (deeper.files as AffectedFile[]).map((file) => [file.id, file.depth, file.via]),
+    (deeper.files as AffectedFile[]).map((file) => [file.path, file.depth, file.via]),
     [
-      ["file:chain/b.java", 1, undefined],
-      ["file:chain/c.java", 2, ["class:chain.b"]],
+      ["chain/b.java", 1, undefined],
+      ["chain/c.java", 2, ["class:chain.b"]],
     ],
   );
 });
@@ -364,7 +378,7 @@ test("blast_radius depth follows the classes each affected file declares", () =>
 test("blast_radius reads a file as the classes it declares, and a group as its files", () => {
   const chain = chainView();
   const file = expectOk(blastRadius(chain, { nodeId: "file:chain/a.java" }));
-  assert.deepEqual(file.files, ["file:chain/b.java"]);
+  assert.deepEqual(file.files, ["chain/b.java"]);
   assert.equal(file.definedInFile, undefined);
 
   for (const node of view.hierarchy.nodes.values()) {
@@ -386,7 +400,7 @@ test("blast_radius reads a file as the classes it declares, and a group as its f
         .map((edge) => edge.source),
     );
     const result = expectOk(blastRadius(view, { nodeId: node.id, limit: LIMITS.blastNodes.max }));
-    assert.deepEqual(new Set(result.files), expected, node.id);
+    assert.deepEqual(new Set((result.files as string[]).map((path) => `file:${path}`)), expected, node.id);
   }
 
   const repository = expectOk(blastRadius(view, { nodeId: view.idsByLevel[0]![0]! }));

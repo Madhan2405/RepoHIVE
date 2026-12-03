@@ -304,7 +304,7 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Blast radius",
       description:
-        "Returns which files depend on a class, file or group: every affected file, how many, and in " +
+        "Returns which files depend on a class, file or group: every affected file's path, how many, and in " +
         "which groups. Use it before changing code, to see how far a change reaches. depth 1 (the " +
         "default) is direct users; a higher depth also takes the users of the classes those files declare, " +
         'an upper bound on indirect impact. detail "full" adds each file\'s reference counts, ' +
@@ -328,7 +328,7 @@ export function buildServer(store: IndexStore): McpServer {
         detail: z
           .enum(["summary", "full"])
           .optional()
-          .describe("summary (default): file ids; full: a record per file"),
+          .describe("summary (default): file paths; full: a record per file"),
         offset: z
           .number()
           .int()

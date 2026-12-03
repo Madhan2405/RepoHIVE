@@ -637,7 +637,8 @@ export interface AffectedGroup extends NodeRef {
 
 /** One affected file with what it records using, for `detail: "full"`. */
 export interface AffectedFile {
-  id: string;
+  /** The file's path: its id without "file:", which node_details and blast_radius accept. */
+  path: string;
   /** 1 = uses a class of the queried node directly. */
   depth: number;
   importFrequency: number;
@@ -664,7 +665,7 @@ export interface BlastRadiusResult {
   /** Entries skipped in each list, and the most either list returned here. */
   offset: number;
   returned: number;
-  /** Nearest first, then most referenced. Ids for a summary, records for full detail. */
+  /** Nearest first, then most referenced. Paths for a summary, records for full detail. */
   files: Array<string | AffectedFile>;
   truncated: boolean;
 }
@@ -730,6 +731,11 @@ function usersOf(view: IndexView, classes: readonly string[], seen: ReadonlySet<
     }
   }
   return [...found.values()].sort((a, b) => b.strength - a.strength || compareIds(a.id, b.id));
+}
+
+/** A file id as short as the other tools accept it. */
+function pathOf(fileId: string): string {
+  return fileId.startsWith("file:") ? fileId.slice("file:".length) : fileId;
 }
 
 function nearestGroupOf(view: IndexView, id: string): HierarchyNode | undefined {
@@ -806,8 +812,10 @@ export function blastRadius(view: IndexView, input: BlastRadiusInput): ToolResul
     .map((entry) => ({ ...nodeRefOf(view, entry.node), files: entry.files }));
   const onlyOneTarget = node.kind === "class";
   const files = reached.slice(offset, offset + limit).map((file): string | AffectedFile => {
-    if (!full) return file.id;
-    const { strength: _ranking, via, ...record } = file;
+    const path = pathOf(file.id);
+    if (!full) return path;
+    const { id: _id, strength: _ranking, via, ...signals } = file;
+    const record = { path, ...signals };
     return onlyOneTarget && file.depth === 1 ? record : { ...record, via: [...via].sort(compareIds) };
   });
 
