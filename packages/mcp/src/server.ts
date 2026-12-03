@@ -32,7 +32,6 @@ import {
   findNode,
   hierarchyAtLevel,
   LIMITS,
-  MAX_PAGE_CHARS,
   nodeDetails,
   regionDecisions,
   repositoryOverview,
@@ -62,19 +61,18 @@ into the same place is picked up on the next call, with no restart.
   -h, --help   print this help and exit
   --version    print the version and exit`;
 
-/** Sent to the client at initialisation: when to use these tools, and how. */
+/**
+ * Sent to the client at initialisation: when to use these tools, and how. This
+ * and the tool list are in the agent's context on every turn, so each sentence
+ * has to prevent a wrong call or a wrong claim (stdio.test.ts holds the size).
+ */
 const INSTRUCTIONS = [
-  "RepoHIVE is a read-only index of one Java repository's dependencies, grouped into a hierarchy " +
-    "(repository, groups, files, classes, functions) and served as recorded.",
-  "Use it for impact (what depends on this), architecture and grouping questions; to find where " +
-    "something is defined, or to search or read code, use your own search and file tools instead.",
-  "For impact, pass blast_radius a class's qualified name or a file path (other ids come from " +
-    "find_node: file:, class:, func:, g_ for a group, r_ for the repository); node_details gives one " +
-    "node's direct dependencies.",
-  "For architecture, call repository_overview, then hierarchy_at_level from level 1.",
-  "Each result's index field says when the index was built, so it does not reflect edits made after that.",
-  "Quote preserve/reconstruct decisions only through region_decisions, and read its assessed field " +
-    "before any score or confidence, because a region with assessed: false was never measured.",
+  "Read-only index of one Java repository's dependencies; edits made after its index.builtAt are not in it.",
+  "For what depends on a class or file, call blast_radius; node_details gives direct dependencies, find_node ids.",
+  "To search or read code, use your own search and file tools instead.",
+  "For architecture, call repository_overview, then hierarchy_at_level.",
+  "Quote preserve/reconstruct decisions only from region_decisions, reading its assessed field before any " +
+    "score or confidence.",
 ].join(" ");
 
 /** Every tool only reads the one index the server was launched with. */
@@ -182,9 +180,12 @@ function withView<A, T extends object>(
   };
 }
 
-const PAGE_CUT = `a result also ends at ${MAX_PAGE_CHARS.toLocaleString("en-US")} characters`;
-
+/**
+ * Schemas carry types only: the handlers check every bound and say what was
+ * wrong, and a bound spelled out here would cost context on every turn.
+ */
 const NODE_KIND = z.enum(["file", "class", "function", "group", "repository"]);
+const COUNT = z.number().int().optional();
 
 /** Build the MCP server with all six tools registered over `store`. */
 export function buildServer(store: IndexStore): McpServer {
@@ -198,10 +199,7 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Repository overview",
       description:
-        "Returns the repository's shape (node and edge counts, hierarchy depth, per-level counts), the " +
-        "grouping run's parameters, and a summary of the recorded preserve/reconstruct region decisions, " +
-        "split over assessed regions only. No parameters. Call this first, then hierarchy_at_level " +
-        "with level 1.",
+        "Counts, hierarchy depth, grouping parameters and region decisions summarised over assessed regions.",
       annotations: READ_ONLY,
       inputSchema: {},
     },
@@ -213,23 +211,13 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Hierarchy at level",
       description:
-        "Returns the nodes at one hierarchy level in canonical order (0 = repository, 1 = top-level " +
-        "architecture, deeper levels hold groups, files, classes and functions), each with its parent, " +
-        "child and file counts, region provenance and, for groups, the recorded decision and the " +
-        "package prefix. Pages with " +
-        `offset and limit (${PAGE_CUT}): while truncated is true, call again with ` +
-        "offset + returned. Then call node_details on a node, or read the next level.",
+        "The nodes at one level (0 repository, 1 top-level architecture); groups carry their region, decision " +
+        "and package prefix. Page on with offset + returned.",
       annotations: READ_ONLY,
       inputSchema: {
-        level: z.number().int().min(0).describe("Hierarchy level to list (0 = repository node)"),
-        offset: z.number().int().min(0).optional().describe("Skip this many nodes (default 0)"),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(LIMITS.hierarchyNodes.max)
-          .optional()
-          .describe(`Maximum nodes to return (default ${LIMITS.hierarchyNodes.default})`),
+        level: z.number().int(),
+        offset: COUNT,
+        limit: COUNT.describe(`default ${LIMITS.hierarchyNodes.default}`),
       },
     },
     withView(store, hierarchyAtLevel),
@@ -240,24 +228,14 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Find node",
       description:
-        "Returns the node ids matching a name you know (path, class or function name, package, region " +
-        "id): case-insensitive substring over id, packagePath, directoryPath, group package prefix and " +
-        "regionId, exact id matches first. It is for getting ids to pass to the other tools, not for " +
-        "searching code. A class or function match names its file in definedInFile. " +
-        `Pages with offset and limit (${PAGE_CUT}): when truncated is true, narrow the query, set ` +
-        "kind or call again with offset + returned. Pass an id to node_details or blast_radius.",
+        "Node ids matching part of a path, name, package or region id, to pass to the other tools; not a code " +
+        "search. Page on with offset + returned.",
       annotations: READ_ONLY,
       inputSchema: {
-        query: z.string().min(1).describe("Substring to search for (path, package, class name, id)"),
-        kind: NODE_KIND.optional().describe("Restrict matches to one node kind"),
-        offset: z.number().int().min(0).optional().describe("Skip this many matches (default 0)"),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(LIMITS.findMatches.max)
-          .optional()
-          .describe(`Maximum matches to return (default ${LIMITS.findMatches.default})`),
+        query: z.string(),
+        kind: NODE_KIND.optional(),
+        offset: COUNT,
+        limit: COUNT.describe(`default ${LIMITS.findMatches.default}`),
       },
     },
     withView(store, findNode),
@@ -268,32 +246,13 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Node details",
       description:
-        "Returns what the index records about one node: ancestors, children (the first 50), leaf " +
-        "attributes, region provenance, a group's full decision, and direct dependency edges both ways " +
-        "(cross-group edges for a group). Edges run from a file to a class it uses, so a file has " +
-        "dependencies (each naming the target's file), a class has dependents and a function neither. " +
-        "Pages each direction with " +
-        `edgeOffset and edgeLimit (${PAGE_CUT}): while a direction is truncated, call again with ` +
-        "edgeOffset + edgesReturned. For what depends on a node, use blast_radius.",
+        "One node's ancestors, children, region and direct edges: a file's dependencies, a class's dependents, " +
+        "a group's links to groups. Page on with edgeOffset + edgesReturned.",
       annotations: READ_ONLY,
       inputSchema: {
-        nodeId: z
-          .string()
-          .min(1)
-          .describe("Node id (from find_node or hierarchy_at_level), class qualified name or file path"),
-        edgeOffset: z
-          .number()
-          .int()
-          .min(0)
-          .optional()
-          .describe("Skip this many edges in each direction (default 0)"),
-        edgeLimit: z
-          .number()
-          .int()
-          .min(1)
-          .max(LIMITS.detailEdges.max)
-          .optional()
-          .describe(`Maximum edges per direction (default ${LIMITS.detailEdges.default})`),
+        nodeId: z.string().describe("Node id, class qualified name or file path"),
+        edgeOffset: COUNT,
+        edgeLimit: COUNT.describe(`default ${LIMITS.detailEdges.default}`),
       },
     },
     withView(store, nodeDetails),
@@ -304,47 +263,18 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Blast radius",
       description:
-        "Returns which files depend on a class, file or group: every affected file's path, how many, and how " +
-        "many groups hold them. Use it before changing code, to see how far a change reaches. depth 1 (the " +
-        "default) is direct users; a higher depth also takes the users of the classes those files declare, " +
-        'an upper bound on indirect impact. detail "full" adds the groups and each file\'s reference counts, ' +
-        `${LIMITS.blastNodes.fullDefault} files at a time. Pages with offset and limit (${PAGE_CUT}). Dependencies are those visible in Java ` +
-        "source, including Spring annotation injection (from the injecting file to the implementation): " +
-        "XML, reflective and string wiring are not included, and a few syntax forms (X.class in " +
-        "annotations, X.VALUE) are missed, so search as well when the list must be complete.",
+        "Paths of all files depending on a class, file or group; call it before changing one. depth above 1 " +
+        "adds users of those files' classes (an upper bound). detail full adds groups and reference counts. " +
+        "Sees only dependencies visible in Java source and Spring annotation injection: not XML, reflection or " +
+        "string wiring, X.class in annotations or X.VALUE, so search too when the list must be complete. " +
+        "Page on with offset + returned.",
       annotations: READ_ONLY,
       inputSchema: {
-        nodeId: z
-          .string()
-          .min(1)
-          .describe("What is about to change: a class's qualified name or id, a file path, or a group id"),
-        depth: z
-          .number()
-          .int()
-          .min(1)
-          .max(LIMITS.blastDepth.max)
-          .optional()
-          .describe(`How many steps of users to follow (default ${LIMITS.blastDepth.default})`),
-        detail: z
-          .enum(["summary", "full"])
-          .optional()
-          .describe("summary (default): file paths; full: a record per file, and the groups"),
-        offset: z
-          .number()
-          .int()
-          .min(0)
-          .optional()
-          .describe("Skip this many entries in each list (default 0)"),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(LIMITS.blastNodes.max)
-          .optional()
-          .describe(
-            `Maximum entries per list (default ${LIMITS.blastNodes.default}, ` +
-              `${LIMITS.blastNodes.fullDefault} with detail full)`,
-          ),
+        nodeId: z.string().describe("Class qualified name or id, file path or group id"),
+        depth: COUNT.describe(`default ${LIMITS.blastDepth.default}`),
+        detail: z.enum(["summary", "full"]).optional(),
+        offset: COUNT,
+        limit: COUNT.describe(`default all; ${LIMITS.blastNodes.fullDefault} with detail full`),
       },
     },
     withView(store, blastRadius),
@@ -355,33 +285,16 @@ export function buildServer(store: IndexStore): McpServer {
     {
       title: "Region decisions",
       description:
-        "Returns the recorded preserve/reconstruct decision per region: action, structural-quality " +
-        "score, cohesion, coupling, confidence, override status and the groups it produced, plus a " +
-        "summary over assessed regions only. Read assessed first: false means the region was never " +
-        "measured, so its decisionConfidence is not evidence. Filters: action, assessed, regionId, " +
-        `groupId. Pages with offset and limit (${PAGE_CUT}): while truncated is true, call ` +
-        "again with offset + returned. Then call node_details on one of its groupIds.",
+        "Recorded preserve/reconstruct decision per region, with scores and groups. Read assessed first: false " +
+        "means never measured, so its confidence is not evidence. Page on with offset + returned.",
       annotations: READ_ONLY,
       inputSchema: {
-        action: z.enum(["preserve", "reconstruct"]).optional().describe("Filter by recorded action"),
-        assessed: z
-          .boolean()
-          .optional()
-          .describe("true = assessed regions only; false = unassessed only; omit for all"),
-        regionId: z.string().min(1).optional().describe('Exact region id (e.g. "pkg:com.example.orders")'),
-        groupId: z
-          .string()
-          .min(1)
-          .optional()
-          .describe("Return only the decision that produced this group node"),
-        offset: z.number().int().min(0).optional().describe("Skip this many regions (default 0)"),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(LIMITS.regionDecisions.max)
-          .optional()
-          .describe(`Maximum regions to return (default ${LIMITS.regionDecisions.default})`),
+        action: z.enum(["preserve", "reconstruct"]).optional(),
+        assessed: z.boolean().optional(),
+        regionId: z.string().optional().describe('e.g. "pkg:com.example.orders"'),
+        groupId: z.string().optional().describe("The decision that produced this group"),
+        offset: COUNT,
+        limit: COUNT.describe(`default ${LIMITS.regionDecisions.default}`),
       },
     },
     withView(store, regionDecisions),

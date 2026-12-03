@@ -127,6 +127,12 @@ test("a session lists six tools, answers each, and returns failures as tool erro
     assert.match(instructions, /call repository_overview, then/);
     assert.match(instructions, /use your own search and file tools instead/);
     assert.match(instructions, /assessed field before any score or confidence/);
+    // Both are sent to the agent on every turn, so their size is held.
+    const fixedCost = instructions.length + JSON.stringify(tools).length;
+    assert.ok(fixedCost < 5_000, `instructions and tool list: ${fixedCost} characters`);
+    const blast = tools.find((tool) => tool.name === "blast_radius")!.description!;
+    assert.match(blast, /not XML, reflection or string wiring/);
+    assert.match(tools.find((tool) => tool.name === "region_decisions")!.description!, /Read assessed first/);
 
     const overview = await callOk<{ index: { builtAt: string }; indexDir: string; nodeCount: number }>(
       session,
